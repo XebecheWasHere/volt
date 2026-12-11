@@ -14,6 +14,7 @@ mod autostart;
 mod config;
 mod overlay;
 mod server;
+mod uiwin;
 mod update;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -195,7 +196,15 @@ fn fit_ui_window(before: Vec<isize>) {
     });
 }
 
-fn open_ui(port: u16) {
+/// Ouvre la fenêtre de réglage : la fenêtre Volt, ou le navigateur si WebView2 manque.
+pub fn open_ui(port: u16) {
+    if !uiwin::send(uiwin::UiEvent::Open) {
+        open_ui_browser(port);
+    }
+}
+
+/// Repli : la page dans un navigateur.
+pub fn open_ui_browser(port: u16) {
     let url = format!("http://127.0.0.1:{port}/");
     // Navigateurs qui savent ouvrir une page en fenêtre d'appli (--app), cherchés à leurs emplacements habituels.
     let env = |k: &str| std::env::var(k).unwrap_or_default();
@@ -234,6 +243,25 @@ fn open_ui(port: u16) {
     let _ = c.spawn();
 }
 
+/// Demande à la copie de Volt déjà lancée d'afficher sa fenêtre.
+fn show_running(port: u16) {
+    use std::io::Write;
+    if let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+        let _ = write!(s, "GET /show HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        let mut buf = [0u8; 256];
+        let _ = std::io::Read::read(&mut s, &mut buf);
+    }
+}
+
+/// Raccourcis Ctrl+Alt+1..5 (reçus par la fenêtre de la surimpression).
+pub fn on_hotkey(id: usize) {
+    match id {
+        5 => send(Cmd::NextOutput),
+        i @ 1..=4 => send(Cmd::Select(i - 1)),
+        _ => {}
+    }
+}
+
 fn token() -> String {
     let mut b = [0u8; 24];
     let _ = getrandom::getrandom(&mut b);
@@ -263,7 +291,7 @@ fn main() {
         Ok(s) => s,
         Err(_) => {
             if !after_update && !background {
-                open_ui(port);
+                show_running(port);
             }
             return;
         }
@@ -293,30 +321,14 @@ fn main() {
         let hinst = GetModuleHandleW(None).unwrap_or_default();
         let _hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), hinst, 0);
         for (i, key) in ['1', '2', '3', '4', '5'].iter().enumerate() {
-            let _ = RegisterHotKey(HWND::default(), i as i32 + 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, *key as u32);
+            let _ = RegisterHotKey(overlay::hwnd(), i as i32 + 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, *key as u32);
         }
     }
 
     if after_update {
         let ms = app().cfg.lock().unwrap().overlay_ms;
         overlay::show('\u{E895}', "Volt mis à jour", &format!("Version {}", update::current()), None, ms + 1500);
-    } else if !background {
-        open_ui(port);
     }
-
-    unsafe {
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, HWND::default(), 0, 0).0 > 0 {
-            if msg.message == WM_HOTKEY {
-                match msg.wParam.0 {
-                    5 => send(Cmd::NextOutput),
-                    i @ 1..=4 => send(Cmd::Select(i - 1)),
-                    _ => {}
-                }
-                continue;
-            }
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-    }
+    // Boucle de messages du fil principal : fenêtre de réglage, surimpression, raccourcis, crochet clavier.
+    uiwin::run(port, after_update || !background);
 }

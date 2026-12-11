@@ -29,6 +29,10 @@ pub fn set_bottom(b: bool) {
     BOTTOM.store(b, Ordering::Relaxed);
 }
 
+pub fn hwnd() -> HWND {
+    HWND(HWND_RAW.load(Ordering::Relaxed) as *mut _)
+}
+
 /// Appelable depuis n'importe quel fil d'exécution.
 pub fn show(glyph: char, title: &str, sub: &str, value: Option<f32>, ms: u32) {
     *CONTENT.lock().unwrap() = Some(Content { glyph, title: title.into(), sub: sub.into(), value });
@@ -135,6 +139,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
         WM_TIMER => {
             let _ = KillTimer(hwnd, 1);
             let _ = ShowWindow(hwnd, SW_HIDE);
+            LRESULT(0)
+        }
+        WM_HOTKEY => {
+            crate::on_hotkey(w.0);
             LRESULT(0)
         }
         WM_PAINT => {

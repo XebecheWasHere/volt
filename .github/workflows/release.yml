@@ -2,7 +2,7 @@ name: Compilation et publication
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 
 permissions:
@@ -14,10 +14,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Installer Rust (GNU, comme sur le PC)
-        run: |
-          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
-          rustup default stable-x86_64-pc-windows-gnu
+      - name: Installer Rust (MSVC : WebView2 intégré au .exe)
+        run: rustup default stable-x86_64-pc-windows-msvc
 
       - name: Compiler
         run: cargo build --release --locked

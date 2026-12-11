@@ -113,6 +113,8 @@ html,body{height:100%}body{background:var(--card)}
 .toast{margin:0 12px 12px;padding:8px 12px;border-radius:9px;background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad);font-size:13px}
 .stop{padding:40px 20px;text-align:center;color:var(--dim)}
 .out:disabled{opacity:.6;cursor:default}
+.tb{user-select:none;-webkit-user-select:none}
+.wb.close:hover{background:#C42B1C;color:#fff}
 .foot .chk{border:0;background:none;color:var(--acc);padding:4px 6px;min-height:0;font-weight:600}
 .foot .chk:hover{text-decoration:underline;text-underline-offset:3px;color:var(--acc)}</style></head><body>
 <div class="win" id="win">
@@ -120,6 +122,8 @@ html,body{height:100%}body{background:var(--card)}
   <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="23" fill="#221C30"/><g stroke-linecap="round" stroke-width="6.5"><path d="M18 24v12M28 24v22" stroke="#A98BFF"/><path d="M72 24v22M82 24v12" stroke="#3A3150"/></g><rect x="39" y="22" width="22" height="58" rx="9" fill="#0B0A10" stroke="#A98BFF" stroke-width="3"/><g stroke="#4A3F66" stroke-width="3" stroke-linecap="round"><path d="M44 32h12M44 40h12M44 64h12M44 72h12"/></g><path d="M44 52h12" stroke="#F3F1F8" stroke-width="4" stroke-linecap="round"/></svg>
   <b>Volt</b><span class="state off" id="st">Démarrage…</span>
   <button class="ib" id="setBtn" aria-expanded="false" aria-label="Réglages" title="Réglages"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+  <button class="ib wb" id="minBtn" aria-label="Réduire" title="Réduire" hidden><svg class="i" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+  <button class="ib wb close" id="closeBtn" aria-label="Fermer" title="Fermer (Volt reste actif)" hidden><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
  </div>
  <div class="view" id="mainView">
  <div class="upd hide" id="upd"></div>
@@ -226,11 +230,17 @@ function renderTop(){
 function render(){if(!S)return;renderTop();renderStrips();renderDrawer();renderOuts();renderSettings()}
 
 async function poll(){if(!busy&&!updating&&!listOpen){try{S=await api("/api/state");render()}catch(e){$("st").textContent="Volt est arrêté";$("st").className="state off"}}setTimeout(poll,1500)}
+// Fenêtre Volt (WebView2) : la barre du haut sert à déplacer la fenêtre, avec réduire et fermer.
+const IPC=window.ipc&&window.ipc.postMessage?m=>window.ipc.postMessage(m):null;
+if(IPC){$("minBtn").hidden=false;$("closeBtn").hidden=false;
+ document.querySelector(".tb").addEventListener("mousedown",e=>{if(e.button==0&&!e.target.closest("button"))IPC("drag")});}
 const showSettings=on=>{$("settings").hidden=!on;$("mainView").hidden=on;$("setBtn").setAttribute("aria-expanded",on)};
 
 const win=$("win");
 win.addEventListener("click",async e=>{
  const b=e.target.closest("button");if(!b||b.disabled)return;const d=b.dataset;
+ if(b.id=="minBtn"&&IPC)IPC("min");
+ if(b.id=="closeBtn"&&IPC)IPC("close");
  if(b.id=="setBtn")showSettings($("settings").hidden);
  if(b.id=="back")showSettings(false);
  if(d.sel!=null)await act("/api/select",{track:+d.sel});

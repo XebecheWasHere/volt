@@ -186,6 +186,12 @@ pub fn run(server: Server, port: u16) {
             reply(req, 403, "{}".into(), "application/json");
             continue;
         }
+        if url == "/show" {
+            // Une 2e copie de Volt demande d'afficher la fenêtre (sans jeton : n'expose rien).
+            crate::open_ui(port);
+            reply(req, 200, "{}".into(), "application/json");
+            continue;
+        }
         if url == "/" && !is_post {
             // Chaque ouverture de la fenêtre relance une vérification des mises à jour.
             std::thread::spawn(update::check);
