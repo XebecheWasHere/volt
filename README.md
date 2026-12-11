@@ -29,7 +29,7 @@ Volt est installé dans `%LOCALAPPDATA%\Programs\Volt`, avec des raccourcis sur 
 
 Volt vérifie les nouvelles versions au démarrage puis toutes les 6 heures. Quand une version est disponible, la fenêtre de réglage affiche un bouton « Mettre à jour » : Volt télécharge la nouvelle version, se remplace et redémarre.
 
-Pour publier une version : changer `version` dans `Cargo.toml`, puis pousser un tag `vX.Y.Z`. GitHub compile `volt.exe` et crée la release.
+Pour publier une version : changer `version` dans `Cargo.toml` et pousser sur `main`. GitHub compile `volt.exe` et, si cette version n'a pas encore de release, la crée avec son tag `vX.Y.Z`.
 
 ## Compiler soi-même
 
