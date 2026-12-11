@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -28,8 +29,13 @@ pub struct Config {
     pub step: f32,
     pub overlay_ms: u32,
     pub ui_port: u16,
+    #[serde(default)]
+    pub overlay_bottom: bool,
     pub tracks: Vec<Track>,
     pub outputs: Vec<Output>,
+    /// Nom affiché de chaque appli (lu dans la description de son .exe).
+    #[serde(default)]
+    pub names: BTreeMap<String, String>,
 }
 
 impl Track {
@@ -58,6 +64,8 @@ impl Default for Config {
             step: 0.02,
             overlay_ms: 1500,
             ui_port: 8765,
+            overlay_bottom: false,
+            names: BTreeMap::new(),
             tracks: vec![
                 t("master", "Général", "🔊", true, false, &[]),
                 t("games", "Jeux", "🎮", false, true, &[]),

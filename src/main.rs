@@ -10,6 +10,7 @@
 #![allow(non_snake_case)]
 
 mod audio;
+mod autostart;
 mod config;
 mod overlay;
 mod server;
@@ -167,7 +168,7 @@ fn open_ui(port: u16) {
     let mut c = match found {
         Some(exe) => {
             let mut c = std::process::Command::new(exe);
-            c.arg(format!("--app={url}")).arg("--window-size=460,880");
+            c.arg(format!("--app={url}")).arg("--window-size=456,672");
             c
         }
         None => {
@@ -209,16 +210,19 @@ fn main() {
         server = tiny_http::Server::http(("127.0.0.1", port));
     }
     // Déjà lancé ? On rouvre simplement la fenêtre de réglage.
+    let background = std::env::args().any(|a| a == "--background");
     let server = match server {
         Ok(s) => s,
         Err(_) => {
-            if !after_update {
+            if !after_update && !background {
                 open_ui(port);
             }
             return;
         }
     };
 
+    autostart::migrate();
+    overlay::set_bottom(cfg.overlay_bottom);
     let _ = APP.set(App { cfg: Mutex::new(cfg), selected: AtomicUsize::new(0), token: token() });
     let (tx, rx) = channel();
     let _ = TX.set(Mutex::new(tx));
@@ -248,7 +252,7 @@ fn main() {
     if after_update {
         let ms = app().cfg.lock().unwrap().overlay_ms;
         overlay::show('\u{E895}', "Volt mis à jour", &format!("Version {}", update::current()), None, ms + 1500);
-    } else if !std::env::args().any(|a| a == "--background") {
+    } else if !background {
         open_ui(port);
     }
 

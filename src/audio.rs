@@ -1,6 +1,7 @@
 //! Volumes (général et par application) et sorties audio, via les API Windows.
 use crate::config::Track;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
 use windows::core::{Interface, Result, GUID, HRESULT, PCWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{CloseHandle, BOOL};
@@ -25,7 +26,7 @@ fn master() -> Result<IAudioEndpointVolume> {
     }
 }
 
-fn process_name(pid: u32) -> Option<String> {
+fn process_path(pid: u32) -> Option<String> {
     if pid == 0 {
         return None;
     }
@@ -33,17 +34,70 @@ fn process_name(pid: u32) -> Option<String> {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, BOOL::from(false), pid).ok()?;
         let mut buf = [0u16; 1024];
         let mut len = buf.len() as u32;
-        let r = QueryFullProcessImageNameW(
-            h,
-            PROCESS_NAME_WIN32,
-            windows::core::PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        );
+        let r = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len);
         let _ = CloseHandle(h);
         r.ok()?;
-        let full = String::from_utf16_lossy(&buf[..len as usize]);
-        Some(full.rsplit('\\').next().unwrap_or(&full).to_lowercase())
+        Some(String::from_utf16_lossy(&buf[..len as usize]))
     }
+}
+
+/// Noms affichés déjà trouvés : nom de l'exe -> description du fichier.
+static NAMES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+/// Lit la « Description du fichier » d'un .exe (ex. chrome.exe -> Google Chrome).
+fn describe(path: &str) -> Option<String> {
+    use std::ffi::c_void;
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let wp = wide(path);
+    unsafe {
+        let size = GetFileVersionInfoSizeW(PCWSTR(wp.as_ptr()), None);
+        if size == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; size as usize];
+        GetFileVersionInfoW(PCWSTR(wp.as_ptr()), 0, size, buf.as_mut_ptr() as *mut c_void).ok()?;
+        let mut p: *mut c_void = std::ptr::null_mut();
+        let mut len = 0u32;
+        let mut langs: Vec<String> = Vec::new();
+        let tr = wide("\\VarFileInfo\\Translation");
+        if VerQueryValueW(buf.as_ptr() as *const c_void, PCWSTR(tr.as_ptr()), &mut p, &mut len).as_bool() && len >= 4 {
+            let n = len as usize / 4;
+            let s = std::slice::from_raw_parts(p as *const u16, n * 2);
+            for i in 0..n {
+                langs.push(format!("{:04x}{:04x}", s[i * 2], s[i * 2 + 1]));
+            }
+        }
+        langs.extend(["040904b0", "040c04b0", "040904e4"].map(String::from));
+        for l in langs {
+            let key = wide(&format!("\\StringFileInfo\\{l}\\FileDescription"));
+            if VerQueryValueW(buf.as_ptr() as *const c_void, PCWSTR(key.as_ptr()), &mut p, &mut len).as_bool() && len > 1 {
+                let s = std::slice::from_raw_parts(p as *const u16, len as usize);
+                let t = String::from_utf16_lossy(s).trim_end_matches('\0').trim().to_string();
+                if !t.is_empty() && t.chars().count() <= 48 {
+                    return Some(t);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn process_name(pid: u32) -> Option<String> {
+    let full = process_path(pid)?;
+    let exe = full.rsplit('\\').next().unwrap_or(&full).to_lowercase();
+    let known = NAMES.lock().unwrap().contains_key(&exe);
+    if !known {
+        // Retenu même vide, pour ne pas relire le fichier à chaque fois.
+        let d = describe(&full).unwrap_or_default();
+        NAMES.lock().unwrap().insert(exe.clone(), d);
+    }
+    Some(exe)
+}
+
+/// Noms affichés connus (applis vues depuis le lancement de Volt).
+pub fn known_names() -> BTreeMap<String, String> {
+    NAMES.lock().unwrap().iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k.clone(), v.clone())).collect()
 }
 
 /// Toutes les sessions audio en cours : (nom de l'exe, contrôle de volume).

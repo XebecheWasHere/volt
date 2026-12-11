@@ -23,7 +23,9 @@ Dans PowerShell :
 irm https://raw.githubusercontent.com/XebecheWasHere/volt/main/install.ps1 | iex
 ```
 
-Volt est installé dans `%LOCALAPPDATA%\Programs\Volt`, avec des raccourcis sur le Bureau, dans le menu Démarrer et au démarrage de Windows. Les réglages sont dans `config.json`, à côté de `volt.exe`.
+Volt est installé dans `%LOCALAPPDATA%\Programs\Volt`, avec des raccourcis sur le Bureau et dans le menu Démarrer, et se lance avec Windows. Les réglages sont dans `config.json`, à côté de `volt.exe`.
+
+Dans la fenêtre, l'icône de réglages ouvre une page avec : les périphériques du casque et des haut-parleurs, le pas de la molette (1, 2 ou 5 %), la durée et la position de la surimpression, le lancement avec Windows et le rappel des raccourcis.
 
 ## Mises à jour
 

@@ -14,8 +14,7 @@ Invoke-WebRequest -UseBasicParsing 'https://github.com/XebecheWasHere/volt/relea
 $sh = New-Object -ComObject WScript.Shell
 $liens = @(
   @{ Dossier = [Environment]::GetFolderPath('Desktop');  Args = '' },
-  @{ Dossier = [Environment]::GetFolderPath('Programs'); Args = '' },
-  @{ Dossier = [Environment]::GetFolderPath('Startup');  Args = '--background' }
+  @{ Dossier = [Environment]::GetFolderPath('Programs'); Args = '' }
 )
 foreach ($l in $liens) {
   $s = $sh.CreateShortcut((Join-Path $l.Dossier 'Volt.lnk'))
@@ -26,5 +25,9 @@ foreach ($l in $liens) {
   $s.Save()
 }
 
+# Lancement avec Windows (réglable ensuite dans Volt) ; l'ancien raccourci du dossier Démarrage n'est plus utilisé.
+Remove-Item (Join-Path ([Environment]::GetFolderPath('Startup')) 'Volt.lnk') -ErrorAction SilentlyContinue
+Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Volt' -Value ('"' + $exe + '" --background')
+
 Start-Process $exe
-Write-Host "Volt est installé dans $dir (raccourcis : Bureau, menu Démarrer, démarrage de Windows)."
+Write-Host "Volt est installé dans $dir (raccourcis : Bureau et menu Démarrer ; lancement avec Windows activé)."

@@ -22,6 +22,12 @@ pub struct Content {
 pub static CONTENT: Mutex<Option<Content>> = Mutex::new(None);
 static HWND_RAW: AtomicIsize = AtomicIsize::new(0);
 static DURATION: AtomicU32 = AtomicU32::new(1500);
+static BOTTOM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Surimpression en bas de l'écran (au-dessus de la barre des tâches) plutôt qu'en haut.
+pub fn set_bottom(b: bool) {
+    BOTTOM.store(b, Ordering::Relaxed);
+}
 
 /// Appelable depuis n'importe quel fil d'exécution.
 pub fn show(glyph: char, title: &str, sub: &str, value: Option<f32>, ms: u32) {
@@ -120,7 +126,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
     match msg {
         WM_SHOW => {
             let _ = InvalidateRect(hwnd, None, BOOL::from(true));
-            let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            let x = (GetSystemMetrics(SM_CXSCREEN) - W) / 2;
+            let y = if BOTTOM.load(Ordering::Relaxed) { GetSystemMetrics(SM_CYSCREEN) - H - 96 } else { 48 };
+            let _ = SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             let _ = SetTimer(hwnd, 1, DURATION.load(Ordering::Relaxed), None);
             LRESULT(0)
         }
