@@ -78,9 +78,9 @@ function render(s){
    if(t.kind=="others"){h+=t.apps.length?t.apps.map(a=>`<span class="chip">${esc(a)}&nbsp;</span>`).join(""):'<span class="dim">Aucune appli en cours.</span>'}
    else{h+=t.apps.map(a=>`<span class="chip">${esc(a)}<button data-i="${t.index}" data-a="${esc(a)}" onclick="rm(this)">✕</button></span>`).join("");
     const free=s.running.filter(a=>!s.claimed.includes(a.toLowerCase()));
-    h+=`<div style="margin-top:6px"><select onfocus="busy=true" onblur="busy=false" onchange="add(${t.index},this.value)"><option value="">Ajouter une appli en cours…</option>${free.map(a=>`<option>${esc(a)}</option>`).join("")}</select>
+    h+=`<div style="margin-top:6px"><select onfocus="busy=true" onblur="busy=false" onchange="addApp(${t.index},this.value)"><option value="">Ajouter une appli en cours…</option>${free.map(a=>`<option>${esc(a)}</option>`).join("")}</select>
     <input type=text id="f${t.index}" placeholder="ou nom.exe" onfocus="busy=true" onblur="busy=false" style="width:150px">
-    <button onclick="add(${t.index},document.getElementById('f${t.index}').value)">Ajouter</button></div>`}
+    <button onclick="addApp(${t.index},document.getElementById('f${t.index}').value)">Ajouter</button></div>`}
    h+=`</div>`}
  }
  document.getElementById("tracks").innerHTML=h;
@@ -100,7 +100,7 @@ document.addEventListener("pointerdown",e=>{if(e.target.type=="range")busy=true}
 document.addEventListener("pointerup",()=>{setTimeout(()=>{if(document.activeElement.tagName!="SELECT"&&document.activeElement.type!="text")busy=false},50)});
 let tm;function setv(el){const i=+el.dataset.i;el.nextElementSibling.textContent=el.value+" %";clearTimeout(tm);tm=setTimeout(()=>api("/api/volume",{track:i,value:el.value/100}),40)}
 function tog(id){open[id]=!open[id];if(last)render(last)}
-async function add(i,a){a=(a||"").trim();if(!a)return;busy=false;await api("/api/apps",{track:i,add:a});render(await api("/api/state"))}
+async function addApp(i,a){a=(a||"").trim();if(!a)return;busy=false;await api("/api/apps",{track:i,add:a});render(await api("/api/state"))}
 async function rm(b){await api("/api/apps",{track:+b.dataset.i,remove:b.dataset.a});render(await api("/api/state"))}
 async function dev(i,id){await api("/api/output-device",{slot:i,id});render(await api("/api/state"))}
 async function sw(i){await api("/api/output-switch",{slot:i});render(await api("/api/state"))}
