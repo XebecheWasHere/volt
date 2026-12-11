@@ -116,6 +116,8 @@ html,body{height:100%}body{background:var(--card)}
 .tb{user-select:none;-webkit-user-select:none}
 .wb.close:hover{background:#C42B1C;color:#fff}
 .foot .chk{border:0;background:none;color:var(--acc);padding:4px 6px;min-height:0;font-weight:600}
+.foot .pri{border:0;background:var(--acc);color:var(--accink);border-radius:8px;padding:6px 12px;min-height:32px;font-weight:600;margin-left:6px}
+.foot .pri.hide{display:none}
 .foot .chk:hover{text-decoration:underline;text-underline-offset:3px;color:var(--acc)}</style></head><body>
 <div class="win" id="win">
  <div class="tb">
@@ -151,7 +153,7 @@ html,body{height:100%}body{background:var(--card)}
   <section><h3>Raccourcis du clavier</h3>
    <div class="keys"><kbd>Molette</kbd><span>volume de la piste</span><kbd>1 appui</kbd><span>piste suivante</span><kbd>2 appuis</kbd><span>casque ou haut-parleurs</span><kbd>3 appuis</kbd><span>ouvrir Volt</span><kbd>Ctrl Alt 1-5</kbd><span>piste 1 à 4, ou sortie</span></div>
   </section>
-  <div class="foot"><span><span id="verline"></span> <button class="chk" id="chk">Vérifier</button></span><button id="quit">Quitter Volt</button></div>
+  <div class="foot"><span><span id="verline"></span> <button class="chk" id="chk">Vérifier</button><button class="pri hide" id="updBtn2">Mettre à jour</button></span><button id="quit">Quitter Volt</button></div>
  </div>
 </div>
 <div id="toast"></div>
@@ -222,6 +224,7 @@ function renderSettings(){
  document.querySelectorAll(".seg").forEach(g=>g.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v==val[g.dataset.key])));
  $("boot").checked=st.autostart;
  $("verline").textContent=S.update?`Volt ${S.version}, la ${S.update} est disponible`:`Volt ${S.version}, à jour`;
+ if(!updating){$("updBtn2").classList.toggle("hide",!S.update);$("chk").hidden=!!S.update}
 }
 function renderTop(){
  const ok=S.serial.startsWith("Connecté");$("st").textContent=ok?"Clavier connecté":S.serial;$("st").className="state"+(ok?"":" off");
@@ -250,10 +253,11 @@ win.addEventListener("click",async e=>{
  if(d.out!=null)await act("/api/output-switch",{slot:+d.out});
  const key=b.parentElement&&b.parentElement.dataset.key;
  if(key&&d.v!=null){const body=key=="step"?{step:+d.v}:key=="dur"?{overlay_ms:Math.round(+d.v*1000)}:{overlay_bottom:d.v=="bas"};await act("/api/settings",body)}
- if(b.id=="updBtn"){b.disabled=true;b.textContent="Téléchargement…";const r=await api("/api/update",{});
+ if(b.id=="updBtn"||b.id=="updBtn2"){b.disabled=true;b.textContent="Téléchargement…";const r=await api("/api/update",{});
   if(r.error){b.disabled=false;b.textContent="Réessayer";$("toast").innerHTML=`<div class="toast">${esc(r.error)}</div>`;return}
-  updating=true;$("upd").innerHTML=`<span>Volt redémarre en version ${esc(r.version)}…</span>`;setTimeout(()=>location.reload(),4000)}
- if(b.id=="chk"){b.disabled=true;b.textContent="…";S=await api("/api/check",{});render();b.disabled=false;b.textContent="Vérifier"}
+  updating=true;$("upd").innerHTML=`<span>Volt redémarre en version ${esc(r.version)}…</span>`;$("verline").textContent=`Volt redémarre en version ${r.version}…`;$("updBtn2").classList.add("hide");setTimeout(()=>location.reload(),4000)}
+ if(b.id=="chk"){b.disabled=true;b.textContent="Vérification…";S=await api("/api/check",{});render();b.disabled=false;b.textContent="Vérifier";
+  if(!S.update)$("verline").textContent=`Volt ${S.version}, à jour (vérifié)`}
  if(b.id=="quit"){b.disabled=true;try{await api("/api/quit",{})}catch(e){}document.body.innerHTML='<p class="stop">Volt est arrêté. Relance-le depuis son raccourci pour retrouver la molette.</p>'}
 });
 win.addEventListener("submit",e=>{e.preventDefault();const b=document.querySelector("#ql button");if(b)b.click()});
