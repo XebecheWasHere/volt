@@ -187,6 +187,8 @@ pub fn run(server: Server, port: u16) {
             continue;
         }
         if url == "/" && !is_post {
+            // Chaque ouverture de la fenêtre relance une vérification des mises à jour.
+            std::thread::spawn(update::check);
             reply(req, 200, UI.replace("__TOKEN__", &app().token), "text/html");
             continue;
         }

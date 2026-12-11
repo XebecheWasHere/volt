@@ -112,7 +112,9 @@ html,body{height:100%}body{background:var(--card)}
 .upd.hide{display:none}
 .toast{margin:0 12px 12px;padding:8px 12px;border-radius:9px;background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad);font-size:13px}
 .stop{padding:40px 20px;text-align:center;color:var(--dim)}
-.out:disabled{opacity:.6;cursor:default}</style></head><body>
+.out:disabled{opacity:.6;cursor:default}
+.foot .chk{border:0;background:none;color:var(--acc);padding:4px 6px;min-height:0;font-weight:600}
+.foot .chk:hover{text-decoration:underline;text-underline-offset:3px;color:var(--acc)}</style></head><body>
 <div class="win" id="win">
  <div class="tb">
   <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="23" fill="#221C30"/><g stroke-linecap="round" stroke-width="6.5"><path d="M18 24v12M28 24v22" stroke="#A98BFF"/><path d="M72 24v22M82 24v12" stroke="#3A3150"/></g><rect x="39" y="22" width="22" height="58" rx="9" fill="#0B0A10" stroke="#A98BFF" stroke-width="3"/><g stroke="#4A3F66" stroke-width="3" stroke-linecap="round"><path d="M44 32h12M44 40h12M44 64h12M44 72h12"/></g><path d="M44 52h12" stroke="#F3F1F8" stroke-width="4" stroke-linecap="round"/></svg>
@@ -145,7 +147,7 @@ html,body{height:100%}body{background:var(--card)}
   <section><h3>Raccourcis du clavier</h3>
    <div class="keys"><kbd>Molette</kbd><span>volume de la piste</span><kbd>1 appui</kbd><span>piste suivante</span><kbd>2 appuis</kbd><span>casque ou haut-parleurs</span><kbd>3 appuis</kbd><span>ouvrir Volt</span><kbd>Ctrl Alt 1-5</kbd><span>piste 1 à 4, ou sortie</span></div>
   </section>
-  <div class="foot"><span id="verline"></span><button id="quit">Quitter Volt</button></div>
+  <div class="foot"><span><span id="verline"></span> <button class="chk" id="chk">Vérifier</button></span><button id="quit">Quitter Volt</button></div>
  </div>
 </div>
 <div id="toast"></div>
@@ -241,6 +243,7 @@ win.addEventListener("click",async e=>{
  if(b.id=="updBtn"){b.disabled=true;b.textContent="Téléchargement…";const r=await api("/api/update",{});
   if(r.error){b.disabled=false;b.textContent="Réessayer";$("toast").innerHTML=`<div class="toast">${esc(r.error)}</div>`;return}
   updating=true;$("upd").innerHTML=`<span>Volt redémarre en version ${esc(r.version)}…</span>`;setTimeout(()=>location.reload(),4000)}
+ if(b.id=="chk"){b.disabled=true;b.textContent="…";S=await api("/api/check",{});render();b.disabled=false;b.textContent="Vérifier"}
  if(b.id=="quit"){b.disabled=true;try{await api("/api/quit",{})}catch(e){}document.body.innerHTML='<p class="stop">Volt est arrêté. Relance-le depuis son raccourci pour retrouver la molette.</p>'}
 });
 win.addEventListener("submit",e=>{e.preventDefault();const b=document.querySelector("#ql button");if(b)b.click()});
