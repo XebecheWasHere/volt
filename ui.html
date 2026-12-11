@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Volt</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2223%22%20fill%3D%22%23221C30%22/%3E%3Cg%20stroke-linecap%3D%22round%22%20stroke-width%3D%226.5%22%3E%3Cpath%20d%3D%22M18%2024v12M28%2024v22%22%20stroke%3D%22%23A98BFF%22/%3E%3Cpath%20d%3D%22M72%2024v22M82%2024v12%22%20stroke%3D%22%233A3150%22/%3E%3C/g%3E%3Crect%20x%3D%2239%22%20y%3D%2222%22%20width%3D%2222%22%20height%3D%2258%22%20rx%3D%229%22%20fill%3D%22%230B0A10%22%20stroke%3D%22%23A98BFF%22%20stroke-width%3D%223%22/%3E%3Cg%20stroke%3D%22%234A3F66%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M44%2032h12M44%2040h12M44%2064h12M44%2072h12%22/%3E%3C/g%3E%3Cpath%20d%3D%22M44%2052h12%22%20stroke%3D%22%23F3F1F8%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Palette d'Odo : sombre par défaut, clair selon Windows ; violet = accent unique */
+:root{color-scheme:dark;--bg:#110F18;--card:#1B1726;--card2:#241E33;--deep:#16131F;--line:#2F2842;--ink:#F3F1F8;--ink2:#C3BCD6;--dim:#958DAD;--acc:#A98BFF;--acc2:#C9B6FF;--accink:#110F18;--soft:#2C2445;--ok:#5FD39A;--bad:#FF8A78;--shadow:0 1px 2px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.25);
+ --fd:"Space Grotesk","Segoe UI",system-ui,sans-serif;--fb:"Inter","Segoe UI",system-ui,sans-serif}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#F5F3FA;--card:#FFFFFF;--card2:#F0ECF8;--deep:#F7F5FC;--line:#E3DEEE;--ink:#17131F;--ink2:#4D4561;--dim:#6B6382;--acc:#6E4FE0;--acc2:#5638C7;--accink:#FFFFFF;--soft:#ECE6FD;--ok:#1E8A5A;--bad:#C8402F;--shadow:0 1px 2px rgba(23,19,31,.06),0 6px 20px rgba(23,19,31,.07)}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--fb)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+main{max-width:920px;margin:0 auto;padding:32px 28px 60px}
+h1{font-family:var(--fd);letter-spacing:-.02em;font-size:30px;line-height:1.1;margin:0 0 6px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.badge{font:600 13px var(--fb);letter-spacing:0;padding:4px 12px;border-radius:99px;background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}
+.badge.off{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+.sub{color:var(--dim);margin:0 0 22px}
+.brand{display:inline-flex;align-items:center;gap:12px}.mark{width:44px;height:44px;flex:none}
+h2{font-family:var(--fd);font-size:15px;color:var(--ink2);margin:28px 0 10px;font-weight:600}
+.card{background:var(--card);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
+.row{display:flex;align-items:center;gap:14px;padding:12px 16px;border-top:1px solid var(--line);flex-wrap:wrap;transition:background .2s}
+.row:first-child{border-top:0}.row.sel{background:var(--soft)}.row.sel .ico{background:var(--acc)}.row.sel .ico svg{stroke:var(--accink)}
+.ico{width:42px;height:42px;border-radius:12px;background:var(--soft);display:grid;place-items:center;flex:none}
+.ico svg{width:20px;height:20px;stroke:var(--acc2);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.meta{flex:1 1 180px;min-width:0}.meta b{display:block;font-family:var(--fd);font-weight:600;font-size:16px}.meta span{color:var(--dim);font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+input[type=range]{width:200px;accent-color:var(--acc);height:44px}.pct{width:56px;text-align:right;font-family:var(--fd);font-weight:600;font-variant-numeric:tabular-nums}
+button,select,input[type=text]{background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:9px 14px;font:inherit;min-height:44px}
+button{cursor:pointer;font-weight:600}button:hover{border-color:var(--acc)}button:active{transform:scale(.98)}button[disabled]{opacity:.5;cursor:default}
+.link{background:none;border:0;color:var(--acc);width:110px}.link:hover{text-decoration:underline;text-underline-offset:3px}
+.cur{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok);font-weight:600;padding:6px 12px;border-radius:99px;font-size:13px;white-space:nowrap}
+.panel{padding:12px 16px 14px 72px;border-top:1px solid var(--line);background:var(--deep)}
+.chip{display:inline-flex;gap:6px;align-items:center;background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:4px 4px 4px 12px;margin:0 6px 6px 0;font-size:13px}
+.chip button{min-height:26px;width:26px;padding:0;border-radius:99px;border:0;background:var(--line);color:var(--ink2)}
+.help{padding:16px 18px;line-height:1.8;color:var(--ink2)}.dim{color:var(--dim)}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:28px}
+.ver{display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:var(--dim);font-size:14px}
+.ver .new{color:var(--ink);font-weight:600}
+.pri{background:var(--acc);color:var(--accink);border-color:var(--acc)}.pri:hover{filter:brightness(1.07)}
+</style></head><body><main>
+<h1><span class="brand"><svg class="mark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="23" fill="#221C30"/><g stroke-linecap="round" stroke-width="6.5"><path d="M18 24v12M28 24v22" stroke="#A98BFF"/><path d="M72 24v22M82 24v12" stroke="#3A3150"/></g><rect x="39" y="22" width="22" height="58" rx="9" fill="#0B0A10" stroke="#A98BFF" stroke-width="3"/><g stroke="#4A3F66" stroke-width="3" stroke-linecap="round"><path d="M44 32h12M44 40h12M44 64h12M44 72h12"/></g><path d="M44 52h12" stroke="#F3F1F8" stroke-width="4" stroke-linecap="round"/></svg>Volt</span> <span id="st" class="badge off">Hors ligne</span></h1>
+<p class="sub">Le volume de chaque appli, à la molette du clavier : Windows, jeux, musique et Discord.</p>
+<h2>Pistes</h2><div class="card" id="tracks"></div>
+<h2>Sorties audio</h2><div class="card" id="outs"></div>
+<h2>Commandes</h2><div class="card help">
+Molette du clavier : monter ou baisser le volume de la piste choisie.<br>
+Bouton multimédia, appui simple : piste suivante (Général → Jeux → Musique → Discord).<br>
+Bouton multimédia, double appui : basculer entre les deux sorties audio.<br>
+Bouton multimédia, triple appui : ouvrir cette fenêtre.<br>
+Ctrl + Alt + 1 à 4 : choisir une piste. Ctrl + Alt + 5 : changer de sortie.</div>
+<div class="bar"><div class="ver" id="ver"></div><button onclick="quit()">Quitter le programme</button></div>
+</main>
+<script>
+const TOKEN="__TOKEN__";
+const I={master:'<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+games:'<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".8"/><circle cx="18" cy="13.5" r=".8"/>',
+music:'<path d="M5 5v14l9-7z"/><path d="M17 5v14M21 5v14"/>',
+discord:'<path d="M4 5h16v11H9l-5 4z"/><path d="M9 10h.01M15 10h.01"/>',
+head:'<path d="M3 15v-3a9 9 0 0 1 18 0v3"/><rect x="2" y="14" width="5" height="7" rx="2"/><rect x="17" y="14" width="5" height="7" rx="2"/>',
+spk:'<rect x="5" y="2" width="14" height="20" rx="2"/><circle cx="12" cy="14" r="4"/><circle cx="12" cy="6.5" r="1"/>'};
+const svg=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]||I.master}</svg>`;
+let busy=false,open={},last=null,updating=false;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function api(p,body){const r=await fetch(p,{method:body?"POST":"GET",headers:{"X-Token":TOKEN,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});return r.json()}
+function render(s){
+ const st=document.getElementById("st");st.textContent=s.serial;st.className="badge"+(s.serial.startsWith("Connecté")?"":" off");
+ let h="";
+ for(const t of s.tracks){
+  const v=t.volume,p=v==null?"—":Math.round(v*100)+" %";
+  const btn=t.kind=="master"?"":`<button class="link" onclick="tog('${t.id}')">${t.kind=="others"?"Détails":"Applications"}</button>`;
+  h+=`<div class="row ${t.index==s.selected?"sel":""}"><div class="ico">${svg(t.id)}</div>
+  <div class="meta"><b>${esc(t.name)}</b><span>${esc(t.desc)}</span></div>
+  <input type=range min=0 max=100 value="${v==null?0:Math.round(v*100)}" ${v==null?"disabled":""} data-i="${t.index}" oninput="setv(this)">
+  <div class="pct">${p}</div>${btn||'<span style="width:110px"></span>'}</div>`;
+  if(open[t.id]&&t.kind!="master"){
+   h+=`<div class="panel">`;
+   if(t.kind=="others"){h+=t.apps.length?t.apps.map(a=>`<span class="chip">${esc(a)}&nbsp;</span>`).join(""):'<span class="dim">Aucune appli en cours.</span>'}
+   else{h+=t.apps.map(a=>`<span class="chip">${esc(a)}<button data-i="${t.index}" data-a="${esc(a)}" onclick="rm(this)">✕</button></span>`).join("");
+    const free=s.running.filter(a=>!s.claimed.includes(a.toLowerCase()));
+    h+=`<div style="margin-top:6px"><select onfocus="busy=true" onblur="busy=false" onchange="add(${t.index},this.value)"><option value="">Ajouter une appli en cours…</option>${free.map(a=>`<option>${esc(a)}</option>`).join("")}</select>
+    <input type=text id="f${t.index}" placeholder="ou nom.exe" onfocus="busy=true" onblur="busy=false" style="width:150px">
+    <button onclick="add(${t.index},document.getElementById('f${t.index}').value)">Ajouter</button></div>`}
+   h+=`</div>`}
+ }
+ document.getElementById("tracks").innerHTML=h;
+ let o="";
+ s.outputs.forEach((x,i)=>{
+  o+=`<div class="row"><div class="ico">${svg(i?"spk":"head")}</div><div class="meta"><b>${esc(x.label)}</b><span>${x.id?esc(x.name):"Aucun périphérique choisi"}</span></div>
+  <select onfocus="busy=true" onblur="busy=false" onchange="dev(${i},this.value)"><option value="">Choisir…</option>${s.available.map(d=>`<option value="${esc(d.id)}" ${d.id==x.id?"selected":""}>${esc(d.name)}</option>`).join("")}</select>
+  ${x.current?'<span class="cur">Position actuelle</span>':`<button ${x.id?"":"disabled"} onclick="sw(${i})">Changer</button>`}</div>`});
+ document.getElementById("outs").innerHTML=o;
+ const ver=document.getElementById("ver");
+ if(!updating){ver.innerHTML=s.update
+  ?`<span class="new">La version ${esc(s.update)} est disponible.</span><button class="pri" onclick="upd(this)">Mettre à jour</button><span>Version actuelle : ${esc(s.version)}</span>`
+  :`<span>Volt ${esc(s.version)}, à jour.</span><button class="link" onclick="chk(this)">Vérifier</button>`}
+}
+async function poll(){if(!busy){try{last=await api("/api/state");render(last)}catch(e){document.getElementById("st").textContent="Programme arrêté"}}setTimeout(poll,1500)}
+document.addEventListener("pointerdown",e=>{if(e.target.type=="range")busy=true});
+document.addEventListener("pointerup",()=>{setTimeout(()=>{if(document.activeElement.tagName!="SELECT"&&document.activeElement.type!="text")busy=false},50)});
+let tm;function setv(el){const i=+el.dataset.i;el.nextElementSibling.textContent=el.value+" %";clearTimeout(tm);tm=setTimeout(()=>api("/api/volume",{track:i,value:el.value/100}),40)}
+function tog(id){open[id]=!open[id];if(last)render(last)}
+async function add(i,a){a=(a||"").trim();if(!a)return;busy=false;await api("/api/apps",{track:i,add:a});render(await api("/api/state"))}
+async function rm(b){await api("/api/apps",{track:+b.dataset.i,remove:b.dataset.a});render(await api("/api/state"))}
+async function dev(i,id){await api("/api/output-device",{slot:i,id});render(await api("/api/state"))}
+async function sw(i){await api("/api/output-switch",{slot:i});render(await api("/api/state"))}
+async function upd(b){b.disabled=true;b.textContent="Téléchargement…";const r=await api("/api/update",{});if(r.error){b.disabled=false;b.textContent="Réessayer";document.getElementById("ver").insertAdjacentHTML("beforeend",`<span>${esc(r.error)}</span>`);return}
+ updating=true;busy=true;document.getElementById("ver").innerHTML=`<span class="new">Volt redémarre en version ${esc(r.version)}…</span>`;setTimeout(()=>location.reload(),4000)}
+async function chk(b){b.disabled=true;b.textContent="Vérification…";last=await api("/api/check",{});render(last)}
+async function quit(){if(confirm("Arrêter le programme ? Le contrôleur ne fonctionnera plus.")){try{await api("/api/quit",{})}catch(e){}document.body.innerHTML="<p style='padding:40px'>Programme arrêté.</p>"}}
+poll();
+</script></body></html>

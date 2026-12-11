@@ -1,0 +1,41 @@
+# Volt
+
+Le volume de chaque appli, à la molette du clavier (Razer BlackWidow V3) : Windows, jeux, musique et Discord. Petit programme Windows en Rust, sans console, avec une surimpression à l'écran et une fenêtre de réglage.
+
+## Commandes
+
+| Sur le clavier | Action |
+|---|---|
+| Molette | Volume de la piste choisie |
+| Bouton multimédia, 1 appui | Piste suivante : Général, Jeux, Musique, Discord |
+| Bouton multimédia, 2 appuis | Sortie suivante : casque ou haut-parleurs |
+| Bouton multimédia, 3 appuis | Ouvrir la fenêtre de réglage |
+| Ctrl + Alt + 1 à 4 | Choisir une piste |
+| Ctrl + Alt + 5 | Sortie suivante |
+
+Tant que Volt tourne, ces touches ne font plus leur action habituelle dans Windows. Le bouton « Quitter le programme » de la fenêtre de réglage rend tout normal.
+
+## Installation
+
+Dans PowerShell :
+
+```powershell
+irm https://raw.githubusercontent.com/XebecheWasHere/volt/main/install.ps1 | iex
+```
+
+Volt est installé dans `%LOCALAPPDATA%\Programs\Volt`, avec des raccourcis sur le Bureau, dans le menu Démarrer et au démarrage de Windows. Les réglages sont dans `config.json`, à côté de `volt.exe`.
+
+## Mises à jour
+
+Volt vérifie les nouvelles versions au démarrage puis toutes les 6 heures. Quand une version est disponible, la fenêtre de réglage affiche un bouton « Mettre à jour » : Volt télécharge la nouvelle version, se remplace et redémarre.
+
+Pour publier une version : changer `version` dans `Cargo.toml`, puis pousser un tag `vX.Y.Z`. GitHub compile `volt.exe` et crée la release.
+
+## Compiler soi-même
+
+```powershell
+rustup default stable-x86_64-pc-windows-gnu
+cargo build --release
+```
+
+Le logo est dans `assets/` (SVG, PNG, ICO).

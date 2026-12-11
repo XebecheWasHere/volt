@@ -1,0 +1,270 @@
+//! Volt : volume par application, piloté par la molette du Razer BlackWidow V3.
+//!   molette          -> volume de la piste choisie
+//!   bouton multimédia, appui simple -> piste suivante
+//!   bouton multimédia, double appui -> sortie suivante (casque / haut-parleurs)
+//!   bouton multimédia, triple appui -> ouvrir la fenêtre de réglage
+//!   Ctrl+Alt+1..4    -> choisir une piste, Ctrl+Alt+5 -> sortie suivante
+//! Lancer une 2e fois le .exe rouvre la fenêtre de réglage.
+//! Option --background : ne pas ouvrir la fenêtre au démarrage.
+#![windows_subsystem = "windows"]
+#![allow(non_snake_case)]
+
+mod audio;
+mod config;
+mod overlay;
+mod server;
+mod update;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Mutex, OnceLock};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+pub struct App {
+    pub cfg: Mutex<config::Config>,
+    pub selected: AtomicUsize,
+    pub token: String,
+}
+
+static APP: OnceLock<App> = OnceLock::new();
+static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
+
+pub fn app() -> &'static App {
+    APP.get().expect("app")
+}
+
+#[derive(Clone, Copy)]
+enum Cmd {
+    Up,
+    Down,
+    NextTrack,
+    NextOutput,
+    Select(usize),
+    OpenUi,
+}
+
+fn send(c: Cmd) {
+    if let Some(tx) = TX.get() {
+        let _ = tx.lock().unwrap().send(c);
+    }
+}
+
+// Glyphes de la police « Segoe MDL2 Assets »
+fn glyph(id: &str) -> char {
+    match id {
+        "master" => '\u{E767}',
+        "games" => '\u{E7FC}',
+        "music" => '\u{E8D6}',
+        "discord" => '\u{E8BD}',
+        _ => '\u{E767}',
+    }
+}
+
+fn show_track(i: usize, v: Option<f32>) {
+    let cfg = app().cfg.lock().unwrap();
+    if let Some(t) = cfg.tracks.get(i) {
+        let sub = if v.is_some() { "Volume" } else { "Aucune appli active" };
+        overlay::show(glyph(&t.id), &t.name, sub, v, cfg.overlay_ms);
+    }
+}
+
+fn worker(rx: std::sync::mpsc::Receiver<Cmd>) {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+    for cmd in rx {
+        let a = app();
+        let cfg = a.cfg.lock().unwrap().clone();
+        let n = cfg.tracks.len().max(1);
+        match cmd {
+            Cmd::Up | Cmd::Down => {
+                let i = a.selected.load(Ordering::Relaxed).min(n - 1);
+                let d = if matches!(cmd, Cmd::Up) { cfg.step } else { -cfg.step };
+                let v = cfg.tracks.get(i).and_then(|t| audio::change_volume(t, &cfg.tracks, d));
+                show_track(i, v);
+            }
+            Cmd::NextTrack | Cmd::Select(_) => {
+                let i = match cmd {
+                    Cmd::Select(i) => i.min(n - 1),
+                    _ => (a.selected.load(Ordering::Relaxed) + 1) % n,
+                };
+                a.selected.store(i, Ordering::Relaxed);
+                let v = cfg.tracks.get(i).and_then(|t| audio::get_volume(t, &cfg.tracks));
+                show_track(i, v);
+            }
+            Cmd::OpenUi => open_ui(cfg.ui_port),
+            Cmd::NextOutput => {
+                let outs: Vec<_> = cfg.outputs.iter().filter(|o| !o.id.is_empty()).collect();
+                if outs.is_empty() {
+                    overlay::show('\u{E7F6}', "Sortie non configurée", "À régler dans la fenêtre de réglage", None, cfg.overlay_ms);
+                    continue;
+                }
+                let cur = audio::default_output_id();
+                let idx = outs.iter().position(|o| o.id == cur).map(|p| p + 1).unwrap_or(0) % outs.len();
+                let target = outs[idx];
+                let ok = audio::set_default_output(&target.id).is_ok();
+                let g = if target.label.to_lowercase().contains("casque") { '\u{E7F6}' } else { '\u{E7F5}' };
+                let sub = if ok { "Sortie audio" } else { "Échec du changement de sortie" };
+                overlay::show(g, &target.label, sub, None, cfg.overlay_ms);
+            }
+        }
+    }
+}
+
+// Touches envoyées par le BlackWidow V3
+const VK_VOLUME_DOWN: u32 = 0xAE;
+const VK_VOLUME_UP: u32 = 0xAF;
+const VK_MEDIA_NEXT: u32 = 0xB0;
+const VK_MEDIA_PREV: u32 = 0xB1; // triple appui sur le bouton multimédia
+const VK_MEDIA_PLAY_PAUSE: u32 = 0xB3;
+
+unsafe extern "system" fn kb_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if code >= 0 {
+        let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
+        let injected = (k.flags.0 & LLKHF_INJECTED.0) != 0;
+        if !injected {
+            let cmd = match k.vkCode {
+                VK_VOLUME_UP => Some(Cmd::Up),
+                VK_VOLUME_DOWN => Some(Cmd::Down),
+                VK_MEDIA_PLAY_PAUSE => Some(Cmd::NextTrack),
+                VK_MEDIA_NEXT => Some(Cmd::NextOutput),
+                VK_MEDIA_PREV => Some(Cmd::OpenUi),
+                _ => None,
+            };
+            if let Some(c) = cmd {
+                let m = w.0 as u32;
+                if m == WM_KEYDOWN || m == WM_SYSKEYDOWN {
+                    send(c);
+                }
+                return LRESULT(1); // Windows ne reçoit pas la touche
+            }
+        }
+    }
+    CallNextHookEx(HHOOK::default(), code, w, l)
+}
+
+fn open_ui(port: u16) {
+    let url = format!("http://127.0.0.1:{port}/");
+    // Navigateurs qui savent ouvrir une page en fenêtre d'appli (--app), cherchés à leurs emplacements habituels.
+    let env = |k: &str| std::env::var(k).unwrap_or_default();
+    let roots = [env("ProgramFiles(x86)"), env("ProgramFiles"), env("LOCALAPPDATA")];
+    let rels = [
+        r"Microsoft\Edge\Application\msedge.exe",
+        r"Google\Chrome\Application\chrome.exe",
+        r"BraveSoftware\Brave-Browser\Application\brave.exe",
+    ];
+    let found = rels.iter().find_map(|rel| {
+        roots
+            .iter()
+            .filter(|r| !r.is_empty())
+            .map(|r| std::path::Path::new(r).join(rel))
+            .find(|p| p.exists())
+    });
+    let mut c = match found {
+        Some(exe) => {
+            let mut c = std::process::Command::new(exe);
+            c.arg(format!("--app={url}"));
+            c
+        }
+        None => {
+            // Aucun : navigateur par défaut, dans un onglet normal.
+            let mut c = std::process::Command::new("rundll32");
+            c.args(["url.dll,FileProtocolHandler", &url]);
+            c
+        }
+    };
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // pas de fenêtre de console
+    }
+    let _ = c.spawn();
+}
+
+fn token() -> String {
+    let mut b = [0u8; 24];
+    let _ = getrandom::getrandom(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn main() {
+    let cfg = config::load();
+    let port = cfg.ui_port;
+
+    // Déjà lancé ? On rouvre simplement la fenêtre de réglage.
+    update::cleanup();
+    let after_update = std::env::args().any(|a| a == "--after-update");
+
+    // Après une mise à jour, l'ancienne version libère le port dans la seconde.
+    let mut server = tiny_http::Server::http(("127.0.0.1", port));
+    for _ in 0..40 {
+        if server.is_ok() || !after_update {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        server = tiny_http::Server::http(("127.0.0.1", port));
+    }
+    // Déjà lancé ? On rouvre simplement la fenêtre de réglage.
+    let server = match server {
+        Ok(s) => s,
+        Err(_) => {
+            if !after_update {
+                open_ui(port);
+            }
+            return;
+        }
+    };
+
+    let _ = APP.set(App { cfg: Mutex::new(cfg), selected: AtomicUsize::new(0), token: token() });
+    let (tx, rx) = channel();
+    let _ = TX.set(Mutex::new(tx));
+
+    std::thread::spawn(move || worker(rx));
+    // Vérifie les mises à jour au démarrage puis toutes les 6 heures.
+    std::thread::spawn(|| loop {
+        update::check();
+        std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
+    });
+    std::thread::spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        server::run(server, port);
+    });
+
+    unsafe {
+        let _ = overlay::create();
+        let hinst = GetModuleHandleW(None).unwrap_or_default();
+        let _hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), hinst, 0);
+        for (i, key) in ['1', '2', '3', '4', '5'].iter().enumerate() {
+            let _ = RegisterHotKey(HWND::default(), i as i32 + 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, *key as u32);
+        }
+    }
+
+    if after_update {
+        let ms = app().cfg.lock().unwrap().overlay_ms;
+        overlay::show('\u{E895}', "Volt mis à jour", &format!("Version {}", update::current()), None, ms + 1500);
+    } else if !std::env::args().any(|a| a == "--background") {
+        open_ui(port);
+    }
+
+    unsafe {
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, HWND::default(), 0, 0).0 > 0 {
+            if msg.message == WM_HOTKEY {
+                match msg.wParam.0 {
+                    5 => send(Cmd::NextOutput),
+                    i @ 1..=4 => send(Cmd::Select(i - 1)),
+                    _ => {}
+                }
+                continue;
+            }
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
