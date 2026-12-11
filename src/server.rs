@@ -67,7 +67,7 @@ fn snapshot() -> Value {
     let available: Vec<Value> = audio::list_outputs().into_iter().map(|d| json!({"id": d.id, "name": d.name})).collect();
     json!({
         "tracks": tracks, "selected": app().selected.load(Ordering::Relaxed),
-        "serial": "Connecté (clavier)", "running": audio::running_apps(), "claimed": claimed,
+        "serial": "Connecté (clavier)", "running": audio::running_apps(), "open": audio::open_apps(), "claimed": claimed,
         "outputs": outputs, "available": available,
         "version": update::current(), "update": update::available().map(|l| l.version)
     })
@@ -82,6 +82,12 @@ fn post(path: &str, body: &Value) {
                 if let Some(t) = cfg.tracks.get(i as usize) {
                     audio::set_volume(t, &cfg.tracks, v as f32);
                 }
+            }
+        }
+        "/api/select" => {
+            let n = a.cfg.lock().unwrap().tracks.len();
+            if let Some(i) = body["track"].as_u64().map(|i| i as usize).filter(|i| *i < n) {
+                a.selected.store(i, std::sync::atomic::Ordering::Relaxed);
             }
         }
         "/api/apps" => {

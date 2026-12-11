@@ -129,6 +129,34 @@ pub fn change_volume(t: &Track, all: &[Track], delta: f32) -> Option<f32> {
     set_volume(t, all, cur + delta)
 }
 
+/// Applis qui ont une fenêtre ouverte (même sans son), pour les proposer dans les pistes.
+pub fn open_apps() -> Vec<String> {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindow, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER,
+    };
+    unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
+        let pids = &mut *(l.0 as *mut Vec<u32>);
+        let top = GetWindow(h, GW_OWNER).map(|o| o.0.is_null()).unwrap_or(true);
+        if IsWindowVisible(h).as_bool() && GetWindowTextLengthW(h) > 0 && top {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            pids.push(pid);
+        }
+        BOOL(1)
+    }
+    let mut pids: Vec<u32> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut pids as *mut Vec<u32> as isize));
+    }
+    const SKIP: [&str; 7] = [
+        "applicationframehost.exe", "textinputhost.exe", "shellexperiencehost.exe", "searchhost.exe",
+        "startmenuexperiencehost.exe", "systemsettings.exe", "volt.exe",
+    ];
+    let names: BTreeSet<String> = pids.into_iter().filter_map(process_name).filter(|n| !SKIP.contains(&n.as_str())).collect();
+    names.into_iter().collect()
+}
+
 // ---------- Sorties ----------
 pub struct Device {
     pub id: String,

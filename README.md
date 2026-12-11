@@ -1,6 +1,6 @@
 # Volt
 
-Le volume de chaque appli, à la molette du clavier (Razer BlackWidow V3) : Windows, jeux, musique et Discord. Petit programme Windows en Rust, sans console, avec une surimpression à l'écran et une fenêtre de réglage.
+Le volume de chaque appli, à la molette du clavier (Razer BlackWidow V3) : Windows, jeux, musique et Discord. Petit programme Windows en Rust, sans console, avec une surimpression à l'écran et une fenêtre de réglage compacte en forme de table de mixage : une tranche par piste, les applis à ajouter en un clic (celles qui jouent du son et celles qui sont simplement ouvertes) et un interrupteur casque ou haut-parleurs.
 
 ## Commandes
 

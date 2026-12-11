@@ -167,7 +167,7 @@ fn open_ui(port: u16) {
     let mut c = match found {
         Some(exe) => {
             let mut c = std::process::Command::new(exe);
-            c.arg(format!("--app={url}"));
+            c.arg(format!("--app={url}")).arg("--window-size=460,880");
             c
         }
         None => {
