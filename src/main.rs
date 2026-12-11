@@ -19,7 +19,7 @@ mod update;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT};
@@ -148,6 +148,53 @@ unsafe extern "system" fn kb_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     CallNextHookEx(HHOOK::default(), code, w, l)
 }
 
+/// Taille de la fenêtre de réglage.
+const UI_W: i32 = 532;
+const UI_H: i32 = 664;
+
+/// Fenêtres « Volt » ouvertes par le navigateur en mode appli.
+fn ui_windows() -> Vec<isize> {
+    unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
+        let out = &mut *(l.0 as *mut Vec<isize>);
+        let mut t = [0u16; 64];
+        let n = GetWindowTextW(h, &mut t);
+        if n > 0 && String::from_utf16_lossy(&t[..n as usize]) == "Volt" && IsWindowVisible(h).as_bool() {
+            let mut c = [0u16; 64];
+            let m = GetClassNameW(h, &mut c);
+            if String::from_utf16_lossy(&c[..m.max(0) as usize]).starts_with("Chrome_WidgetWin") {
+                out.push(h.0 as isize);
+            }
+        }
+        BOOL(1)
+    }
+    let mut found: Vec<isize> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut found as *mut Vec<isize> as isize));
+    }
+    found
+}
+
+/// Le navigateur retient la dernière taille de la fenêtre : Volt la remet au format compact, centrée.
+fn fit_ui_window(before: Vec<isize>) {
+    std::thread::spawn(move || {
+        for _ in 0..40 {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            let new: Vec<isize> = ui_windows().into_iter().filter(|h| !before.contains(h)).collect();
+            if let Some(&h) = new.first() {
+                unsafe {
+                    let h = HWND(h as *mut _);
+                    let x = (GetSystemMetrics(SM_CXSCREEN) - UI_W) / 2;
+                    let y = (GetSystemMetrics(SM_CYSCREEN) - UI_H) / 2;
+                    let _ = ShowWindow(h, SW_RESTORE);
+                    let _ = SetWindowPos(h, HWND::default(), x, y, UI_W, UI_H, SWP_NOZORDER);
+                    let _ = SetForegroundWindow(h);
+                }
+                return;
+            }
+        }
+    });
+}
+
 fn open_ui(port: u16) {
     let url = format!("http://127.0.0.1:{port}/");
     // Navigateurs qui savent ouvrir une page en fenêtre d'appli (--app), cherchés à leurs emplacements habituels.
@@ -168,7 +215,8 @@ fn open_ui(port: u16) {
     let mut c = match found {
         Some(exe) => {
             let mut c = std::process::Command::new(exe);
-            c.arg(format!("--app={url}")).arg("--window-size=532,664");
+            c.arg(format!("--app={url}")).arg(format!("--window-size={UI_W},{UI_H}"));
+            fit_ui_window(ui_windows());
             c
         }
         None => {
