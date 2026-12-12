@@ -38,6 +38,27 @@ fn desc(t: &config::Track) -> String {
     }
 }
 
+/// Couleurs des applis rangées dans les pistes : lues une fois dans l'icône, puis gardées.
+fn app_colors(cfg: &config::Config) -> std::collections::BTreeMap<String, String> {
+    let mut colors = cfg.colors.clone();
+    let mut learned = Vec::new();
+    for a in cfg.tracks.iter().flat_map(|t| t.apps.iter()).cloned().chain(audio::running_apps()) {
+        let a = a.to_lowercase();
+        // Seulement les applis déjà vues (chemin connu). Retenue même vide si l'icône est illisible.
+        if !colors.contains_key(&a) && audio::known_path(&a) {
+            let c = audio::icon_color(&a).unwrap_or_default();
+            colors.insert(a.clone(), c.clone());
+            learned.push((a, c));
+        }
+    }
+    if !learned.is_empty() {
+        let mut c = app().cfg.lock().unwrap();
+        c.colors.extend(learned);
+        config::save(&c);
+    }
+    colors
+}
+
 fn snapshot() -> Value {
     let cfg = app().cfg.lock().unwrap().clone();
     let tracks: Vec<Value> = cfg
@@ -47,7 +68,7 @@ fn snapshot() -> Value {
         .map(|(i, t)| {
             let mut v = json!({
                 "index": i, "id": t.id, "name": t.name, "icon": t.icon, "kind": t.kind(),
-                "desc": desc(t), "volume": audio::get_volume(t, &cfg.tracks)
+                "desc": desc(t), "volume": audio::get_volume(t, &cfg.tracks), "muted": t.muted
             });
             match t.kind() {
                 "apps" => v["apps"] = json!(t.apps),
@@ -64,6 +85,7 @@ fn snapshot() -> Value {
         .iter()
         .map(|o| json!({"label": o.label, "id": o.id, "name": o.name, "current": !o.id.is_empty() && o.id == cur}))
         .collect();
+    let colors = app_colors(&cfg);
     let mut names = cfg.names.clone();
     names.extend(audio::known_names());
     let available: Vec<Value> = audio::list_outputs().into_iter().map(|d| json!({"id": d.id, "name": d.name})).collect();
@@ -73,8 +95,10 @@ fn snapshot() -> Value {
         "outputs": outputs, "available": available,
         "version": update::current(), "update": update::available().map(|l| l.version),
         "names": names,
+        "colors": colors,
         "settings": {"step": (cfg.step * 100.0).round(), "overlay_ms": cfg.overlay_ms,
-                     "overlay_bottom": cfg.overlay_bottom, "autostart": autostart::enabled()}
+                     "overlay_bottom": cfg.overlay_bottom, "autostart": autostart::enabled(),
+                     "invert": cfg.invert, "accel": cfg.accel, "theme": cfg.theme, "auto_update": cfg.auto_update}
     })
 }
 
@@ -107,10 +131,46 @@ fn post(path: &str, body: &Value) {
             if let Some(v) = body["autostart"].as_bool() {
                 autostart::set(v);
             }
+            if let Some(v) = body["invert"].as_bool() {
+                cfg.invert = v;
+            }
+            if let Some(v) = body["accel"].as_bool() {
+                cfg.accel = v;
+            }
+            if let Some(v) = body["auto_update"].as_bool() {
+                cfg.auto_update = v;
+            }
+            if let Some(v) = body["theme"].as_str().filter(|v| ["auto", "sombre", "clair"].contains(v)) {
+                cfg.theme = v.to_string();
+            }
             config::save(&cfg);
             if preview {
                 overlay::show('\u{E767}', "Volt", "Aperçu de la surimpression", Some(0.5), cfg.overlay_ms);
             }
+        }
+        "/api/mute" => {
+            let mut c = a.cfg.lock().unwrap();
+            if let (Some(i), Some(m)) = (body["track"].as_u64().map(|i| i as usize), body["muted"].as_bool()) {
+                if i < c.tracks.len() {
+                    c.tracks[i].muted = m;
+                    config::save(&c);
+                    audio::set_mute(&c.tracks[i], &c.tracks, m);
+                }
+            }
+        }
+        "/api/track-name" => {
+            let mut c = a.cfg.lock().unwrap();
+            let name: String = body["name"].as_str().unwrap_or("").trim().chars().take(20).collect();
+            if let Some(i) = body["track"].as_u64().map(|i| i as usize).filter(|i| *i < c.tracks.len()) {
+                if !name.is_empty() {
+                    c.tracks[i].name = name;
+                    config::save(&c);
+                }
+            }
+        }
+        "/api/preview" => {
+            let ms = a.cfg.lock().unwrap().overlay_ms;
+            overlay::show('\u{E767}', "Volt", "Aperçu de la surimpression", Some(0.5), ms);
         }
         "/api/select" => {
             let n = a.cfg.lock().unwrap().tracks.len();
@@ -202,7 +262,9 @@ pub fn run(server: Server, port: u16) {
             reply(req, 403, "{}".into(), "application/json");
             continue;
         }
-        if url == "/api/state" {
+        if url == "/api/levels" {
+            reply(req, 200, json!(audio::levels()).to_string(), "application/json");
+        } else if url == "/api/state" {
             reply(req, 200, snapshot().to_string(), "application/json");
         } else if is_post {
             let mut s = String::new();
@@ -214,7 +276,7 @@ pub fn run(server: Server, port: u16) {
                 continue;
             }
             if url == "/api/update" {
-                match update::apply() {
+                match update::apply(true) {
                     Ok(v) => {
                         reply(req, 200, json!({ "ok": true, "version": v }).to_string(), "application/json");
                         std::process::exit(0);

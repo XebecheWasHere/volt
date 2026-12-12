@@ -75,7 +75,8 @@ pub fn cleanup() {
 
 /// Télécharge la nouvelle version, remplace le .exe et lance la nouvelle version.
 /// L'appelant doit ensuite quitter : la nouvelle version attend que le port se libère.
-pub fn apply() -> Result<String, String> {
+/// `open_ui` : la nouvelle version ouvre sa fenêtre (mise à jour lancée depuis la fenêtre).
+pub fn apply(open_ui: bool) -> Result<String, String> {
     let l = available().ok_or("Volt est déjà à jour.")?;
     let (exe, new, old) = paths().ok_or("Emplacement de Volt introuvable.")?;
     let st = curl()
@@ -98,6 +99,9 @@ pub fn apply() -> Result<String, String> {
     }
     let mut c = Command::new(&exe);
     c.arg("--after-update");
+    if !open_ui {
+        c.arg("--background");
+    }
     c.spawn().map_err(|_| "Impossible de relancer Volt.".to_string())?;
     Ok(l.version)
 }

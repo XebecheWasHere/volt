@@ -69,7 +69,7 @@ fn glyph(id: &str) -> char {
 fn show_track(i: usize, v: Option<f32>) {
     let cfg = app().cfg.lock().unwrap();
     if let Some(t) = cfg.tracks.get(i) {
-        let sub = if v.is_some() { "Volume" } else { "Aucune appli active" };
+        let sub = if t.muted { "Son coupé" } else if v.is_some() { "Volume" } else { "Aucune appli active" };
         overlay::show(glyph(&t.id), &t.name, sub, v, cfg.overlay_ms);
     }
 }
@@ -78,6 +78,8 @@ fn worker(rx: std::sync::mpsc::Receiver<Cmd>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
+    let mut last_step: Option<std::time::Instant> = None;
+    let mut streak = 0u32;
     for cmd in rx {
         let a = app();
         let cfg = a.cfg.lock().unwrap().clone();
@@ -85,7 +87,21 @@ fn worker(rx: std::sync::mpsc::Receiver<Cmd>) {
         match cmd {
             Cmd::Up | Cmd::Down => {
                 let i = a.selected.load(Ordering::Relaxed).min(n - 1);
-                let d = if matches!(cmd, Cmd::Up) { cfg.step } else { -cfg.step };
+                // Accélération : des crans rapprochés font des pas plus grands.
+                let now = std::time::Instant::now();
+                let fast = last_step.map(|t| now.duration_since(t).as_millis() < 70).unwrap_or(false);
+                streak = if fast { streak + 1 } else { 0 };
+                last_step = Some(now);
+                let mult = if cfg.accel && streak >= 2 { 3.0 } else { 1.0 };
+                let up = matches!(cmd, Cmd::Up) != cfg.invert;
+                let d = if up { cfg.step } else { -cfg.step } * mult;
+                // Tourner la molette remet le son d'une piste coupée.
+                if cfg.tracks.get(i).is_some_and(|t| t.muted) {
+                    let mut c = a.cfg.lock().unwrap();
+                    c.tracks[i].muted = false;
+                    config::save(&c);
+                    audio::set_mute(&c.tracks[i], &c.tracks, false);
+                }
                 let v = cfg.tracks.get(i).and_then(|t| audio::change_volume(t, &cfg.tracks, d));
                 show_track(i, v);
             }
@@ -307,7 +323,24 @@ fn main() {
     // Vérifie les mises à jour au démarrage puis toutes les 6 heures.
     std::thread::spawn(|| loop {
         update::check();
+        // Mises à jour automatiques : installe et relance Volt sans ouvrir la fenêtre.
+        if app().cfg.lock().unwrap().auto_update && update::available().is_some() && update::apply(false).is_ok() {
+            std::process::exit(0);
+        }
         std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
+    });
+    // Garde coupées les pistes en sourdine (une appli qui démarre arrive avec le son).
+    std::thread::spawn(|| {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            let cfg = app().cfg.lock().unwrap().clone();
+            for t in cfg.tracks.iter().filter(|t| t.muted && !t.master) {
+                audio::set_mute(t, &cfg.tracks, true);
+            }
+        }
     });
     std::thread::spawn(move || {
         unsafe {

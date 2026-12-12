@@ -83,9 +83,25 @@ fn describe(path: &str) -> Option<String> {
     None
 }
 
+/// Chemin complet de chaque appli vue (nom de l'exe -> chemin), pour lire son icône.
+static PATHS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+/// Cache pid -> nom de l'exe (les niveaux sont lus plusieurs fois par seconde).
+static PIDS: Mutex<BTreeMap<u32, String>> = Mutex::new(BTreeMap::new());
+
 fn process_name(pid: u32) -> Option<String> {
+    if let Some(n) = PIDS.lock().unwrap().get(&pid) {
+        return Some(n.clone());
+    }
     let full = process_path(pid)?;
     let exe = full.rsplit('\\').next().unwrap_or(&full).to_lowercase();
+    {
+        let mut pids = PIDS.lock().unwrap();
+        if pids.len() > 512 {
+            pids.clear();
+        }
+        pids.insert(pid, exe.clone());
+    }
+    PATHS.lock().unwrap().insert(exe.clone(), full.clone());
     let known = NAMES.lock().unwrap().contains_key(&exe);
     if !known {
         // Retenu même vide, pour ne pas relire le fichier à chaque fois.
@@ -175,6 +191,135 @@ pub fn set_volume(t: &Track, all: &[Track], v: f32) -> Option<f32> {
             let _ = s.SetMasterVolume(v, std::ptr::null());
         }
         Some(v)
+    }
+}
+
+/// Coupe ou remet le son d'une piste.
+pub fn set_mute(t: &Track, all: &[Track], m: bool) {
+    unsafe {
+        if t.master {
+            if let Ok(ep) = master() {
+                let _ = ep.SetMute(BOOL::from(m), std::ptr::null());
+            }
+            return;
+        }
+        for (_, s) in sessions_for(t, all) {
+            let _ = s.SetMute(BOOL::from(m), std::ptr::null());
+        }
+    }
+}
+
+/// Niveau sonore instantané (crête, 0 à 1) de chaque appli qui a une session audio.
+pub fn levels() -> BTreeMap<String, f32> {
+    use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+    let mut out: BTreeMap<String, f32> = BTreeMap::new();
+    let r: Result<()> = (|| unsafe {
+        let dev = enumerator()?.GetDefaultAudioEndpoint(eRender, eConsole)?;
+        let mgr = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)?;
+        let list = mgr.GetSessionEnumerator()?;
+        for i in 0..list.GetCount()? {
+            let Ok(ctl) = list.GetSession(i) else { continue };
+            let Ok(c2) = ctl.cast::<IAudioSessionControl2>() else { continue };
+            let Some(name) = process_name(c2.GetProcessId().unwrap_or(0)) else { continue };
+            let Ok(m) = ctl.cast::<IAudioMeterInformation>() else { continue };
+            let p = m.GetPeakValue().unwrap_or(0.0);
+            let e = out.entry(name).or_insert(0.0);
+            if p > *e {
+                *e = p;
+            }
+        }
+        Ok(())
+    })();
+    let _ = r;
+    out
+}
+
+pub fn known_path(exe: &str) -> bool {
+    PATHS.lock().unwrap().contains_key(exe)
+}
+
+/// Couleur dominante de l'icône d'une appli déjà vue, en #rrggbb.
+pub fn icon_color(exe: &str) -> Option<String> {
+    let path = PATHS.lock().unwrap().get(exe).cloned()?;
+    dominant_color(&path)
+}
+
+fn dominant_color(path: &str) -> Option<String> {
+    use std::ffi::c_void;
+    use windows::Win32::Graphics::Gdi::{
+        DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+        DIB_RGB_COLORS,
+    };
+    use windows::Win32::UI::Shell::ExtractIconExW;
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
+    let wp: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let mut large = HICON::default();
+        if ExtractIconExW(PCWSTR(wp.as_ptr()), 0, Some(&mut large), None, 1) == 0 || large.is_invalid() {
+            return None;
+        }
+        let mut ii = ICONINFO::default();
+        let got = GetIconInfo(large, &mut ii).is_ok();
+        let _ = DestroyIcon(large);
+        if !got {
+            return None;
+        }
+        let mut bm = BITMAP::default();
+        GetObjectW(ii.hbmColor, std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut c_void));
+        let (w, h) = (bm.bmWidth.max(1), bm.bmHeight.max(1));
+        let mut bmi = BITMAPINFO::default();
+        bmi.bmiHeader = BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        };
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        let hdc = GetDC(None);
+        let lines = GetDIBits(hdc, ii.hbmColor, 0, h as u32, Some(px.as_mut_ptr() as *mut c_void), &mut bmi, DIB_RGB_COLORS);
+        ReleaseDC(None, hdc);
+        let _ = DeleteObject(ii.hbmColor);
+        let _ = DeleteObject(ii.hbmMask);
+        if lines == 0 {
+            return None;
+        }
+        // Teinte la plus présente parmi les pixels opaques et colorés.
+        let mut buckets = [(0f64, 0f64, 0f64, 0f64); 12];
+        for c in px.chunks_exact(4) {
+            let (b, g, r, a) = (c[0] as f64, c[1] as f64, c[2] as f64, c[3]);
+            if a < 200 {
+                continue;
+            }
+            let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+            if mx < 50.0 || (mx - mn) / mx < 0.3 {
+                continue;
+            }
+            let d = mx - mn;
+            let hue = if mx == r { ((g - b) / d).rem_euclid(6.0) } else if mx == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
+            let k = ((hue / 6.0) * 12.0) as usize % 12;
+            let wgt = d / 255.0;
+            buckets[k].0 += r * wgt;
+            buckets[k].1 += g * wgt;
+            buckets[k].2 += b * wgt;
+            buckets[k].3 += wgt;
+        }
+        let best = buckets.iter().max_by(|x, y| x.3.total_cmp(&y.3))?;
+        if best.3 < 3.0 {
+            return None;
+        }
+        let (mut r, mut g, mut b) = (best.0 / best.3, best.1 / best.3, best.2 / best.3);
+        // Assez foncée pour qu'une lettre blanche reste lisible.
+        let luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+        if luma > 0.62 {
+            let f = 0.62 / luma;
+            r *= f;
+            g *= f;
+            b *= f;
+        }
+        Some(format!("#{:02x}{:02x}{:02x}", r as u8, g as u8, b as u8))
     }
 }
 

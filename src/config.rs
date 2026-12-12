@@ -13,6 +13,8 @@ pub struct Track {
     pub others: bool,
     #[serde(default)]
     pub apps: Vec<String>,
+    #[serde(default)]
+    pub muted: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -36,6 +38,29 @@ pub struct Config {
     /// Nom affiché de chaque appli (lu dans la description de son .exe).
     #[serde(default)]
     pub names: BTreeMap<String, String>,
+    /// Couleur de chaque appli (lue dans son icône), en #rrggbb.
+    #[serde(default)]
+    pub colors: BTreeMap<String, String>,
+    /// Molette : sens inversé.
+    #[serde(default)]
+    pub invert: bool,
+    /// Molette : tourner vite fait des pas plus grands.
+    #[serde(default = "yes")]
+    pub accel: bool,
+    /// Thème de la fenêtre : "auto", "sombre" ou "clair".
+    #[serde(default = "auto_theme")]
+    pub theme: String,
+    /// Installer les mises à jour sans demander.
+    #[serde(default)]
+    pub auto_update: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn auto_theme() -> String {
+    "auto".into()
 }
 
 impl Track {
@@ -59,6 +84,7 @@ impl Default for Config {
             master,
             others,
             apps: apps.iter().map(|s| s.to_string()).collect(),
+            muted: false,
         };
         Config {
             step: 0.02,
@@ -66,6 +92,11 @@ impl Default for Config {
             ui_port: 8765,
             overlay_bottom: false,
             names: BTreeMap::new(),
+            colors: BTreeMap::new(),
+            invert: false,
+            accel: true,
+            theme: auto_theme(),
+            auto_update: false,
             tracks: vec![
                 t("master", "Général", "🔊", true, false, &[]),
                 t("games", "Jeux", "🎮", false, true, &[]),
