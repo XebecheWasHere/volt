@@ -74,7 +74,7 @@ pub fn handle(hwnd: HWND, msg: u32, l: LPARAM) -> bool {
     // Clic gauche ou Entrée au clavier : ouvrir. Clic droit ou touche Menu : le menu.
     let ev = (l.0 as u32) & 0xFFFF;
     if ev == WM_LBUTTONUP || ev == WM_USER + 1 {
-        crate::open_ui(crate::app().cfg.lock().unwrap().ui_port);
+        crate::open_ui();
     } else if ev == WM_CONTEXTMENU {
         menu(hwnd);
     }
@@ -107,7 +107,7 @@ fn menu(hwnd: HWND) {
         let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(m);
         match cmd.0 as usize {
-            CMD_OPEN => crate::open_ui(crate::app().cfg.lock().unwrap().ui_port),
+            CMD_OPEN => crate::open_ui(),
             CMD_UPDATE => {
                 std::thread::spawn(check_and_install);
             }

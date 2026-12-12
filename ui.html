@@ -149,7 +149,6 @@ kbd{font:600 11.5px var(--fb);background:var(--card2);border:1px solid var(--lin
 </div>
 <script>
 {
-const TOKEN="__TOKEN__";
 const MARK=document.querySelector(".tb .mark").outerHTML;
 const I={master:'<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
  games:'<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".8"/><circle cx="18" cy="13.5" r=".8"/>',
@@ -168,7 +167,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"
 const $=id=>document.getElementById(id);
 let S=null,openId=null,busy=false,updating=false,q="",listOpen=false,tab="audio";
 
-async function api(p,body){const r=await fetch(p,{method:body?"POST":"GET",headers:{"X-Token":TOKEN,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});return r.json()}
+async function api(p,body){const r=await fetch(p,{method:body?"POST":"GET",headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});return r.json()}
 async function act(p,body){await api(p,body);S=await api("/api/state");render()}
 const plural=n=>`${n} appli${n>1?"s":""}`;
 const nm=a=>(S&&S.names&&S.names[a])||a.replace(/\.exe$/i,"");

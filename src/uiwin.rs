@@ -1,6 +1,7 @@
 //! Fenêtre de réglage de Volt : une vraie fenêtre sans barre de titre Windows,
 //! qui affiche la page locale avec le moteur d'Edge intégré à Windows (WebView2).
-//! Si WebView2 est absent, Volt retombe sur le navigateur (voir main::open_ui_browser).
+//! La page est servie par Volt lui-même (protocole maison « volt » : http://volt.localhost/),
+//! sans serveur ni port réseau. Les appels /api/... de la page arrivent dans api::handle.
 use std::sync::{Mutex, OnceLock};
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event::{Event, WindowEvent};
@@ -27,7 +28,7 @@ pub fn send(e: UiEvent) -> bool {
     PROXY.get().map(|p| p.lock().unwrap().send_event(e).is_ok()).unwrap_or(false)
 }
 
-fn build(target: &EventLoopWindowTarget<UiEvent>, port: u16) -> Result<(Window, WebView), Box<dyn std::error::Error>> {
+fn build(target: &EventLoopWindowTarget<UiEvent>) -> Result<(Window, WebView), Box<dyn std::error::Error>> {
     let window = WindowBuilder::new()
         .with_title("Volt")
         .with_inner_size(LogicalSize::new(UI_W, UI_H))
@@ -60,7 +61,30 @@ fn build(target: &EventLoopWindowTarget<UiEvent>, port: u16) -> Result<(Window, 
 
     let proxy = PROXY.get().ok_or("boucle absente")?.lock().unwrap().clone();
     let webview = WebViewBuilder::new()
-        .with_url(format!("http://127.0.0.1:{port}/"))
+        .with_asynchronous_custom_protocol("volt".into(), |_id, req, responder| {
+            // Chaque requête sur son propre fil : la fenêtre ne gèle pas pendant une mise à jour.
+            std::thread::spawn(move || {
+                unsafe {
+                    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+                    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                }
+                let post = req.method() == wry::http::Method::POST;
+                let r = crate::api::handle(post, req.uri().path(), req.body());
+                let resp = wry::http::Response::builder()
+                    .status(r.code)
+                    .header("Content-Type", r.ctype)
+                    .header("Cache-Control", "no-store")
+                    .body(r.body)
+                    .unwrap();
+                responder.respond(resp);
+                if r.quit_after {
+                    // Laisse la réponse arriver à la page avant de quitter.
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    crate::quit();
+                }
+            });
+        })
+        .with_url("http://volt.localhost/")
         .with_background_color((27, 23, 38, 255))
         .with_ipc_handler(move |req| {
             let e = match req.body().as_str() {
@@ -76,7 +100,7 @@ fn build(target: &EventLoopWindowTarget<UiEvent>, port: u16) -> Result<(Window, 
 }
 
 /// Fait tourner la boucle de messages du fil principal (fenêtre, surimpression, raccourcis).
-pub fn run(port: u16, open_now: bool) -> ! {
+pub fn run(open_now: bool) -> ! {
     let event_loop = EventLoopBuilder::<UiEvent>::with_user_event().build();
     let _ = PROXY.set(Mutex::new(event_loop.create_proxy()));
     if open_now {
@@ -95,9 +119,15 @@ pub fn run(port: u16, open_now: bool) -> ! {
                     w.set_focus();
                     std::thread::spawn(crate::update::check);
                 } else {
-                    match build(target, port) {
+                    match build(target) {
                         Ok(v) => ui = Some(v),
-                        Err(_) => crate::open_ui_browser(port),
+                        Err(_) => crate::overlay::show(
+                            '\u{E783}',
+                            "Fenêtre impossible à ouvrir",
+                            "Installe « Microsoft Edge WebView2 Runtime »",
+                            None,
+                            5000,
+                        ),
                     }
                 }
             }

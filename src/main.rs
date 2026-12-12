@@ -4,7 +4,7 @@
 //!   bouton multimédia, double appui -> sortie suivante (casque / haut-parleurs)
 //!   bouton multimédia, triple appui -> ouvrir la fenêtre de réglage
 //!   Ctrl+Alt+1..4    -> choisir une piste, Ctrl+Alt+5 -> sortie suivante
-//! Lancer une 2e fois le .exe rouvre la fenêtre de réglage.
+//! Lancer une 2e fois le .exe rouvre la fenêtre de réglage (verrou système, pas de serveur).
 //! Option --background : ne pas ouvrir la fenêtre au démarrage.
 #![windows_subsystem = "windows"]
 #![allow(non_snake_case)]
@@ -13,7 +13,7 @@ mod audio;
 mod autostart;
 mod config;
 mod overlay;
-mod server;
+mod api;
 mod tray;
 mod uiwin;
 mod update;
@@ -21,7 +21,7 @@ mod update;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{BOOL, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT};
@@ -30,7 +30,6 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub struct App {
     pub cfg: Mutex<config::Config>,
     pub selected: AtomicUsize,
-    pub token: String,
 }
 
 static APP: OnceLock<App> = OnceLock::new();
@@ -115,7 +114,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Cmd>) {
                 let v = cfg.tracks.get(i).and_then(|t| audio::get_volume(t, &cfg.tracks));
                 show_track(i, v);
             }
-            Cmd::OpenUi => open_ui(cfg.ui_port),
+            Cmd::OpenUi => open_ui(),
             Cmd::NextOutput => {
                 let outs: Vec<_> = cfg.outputs.iter().filter(|o| !o.id.is_empty()).collect();
                 if outs.is_empty() {
@@ -166,113 +165,53 @@ unsafe extern "system" fn kb_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     CallNextHookEx(HHOOK::default(), code, w, l)
 }
 
-/// Taille de la fenêtre de réglage.
-const UI_W: i32 = 532;
-const UI_H: i32 = 664;
-
-/// Fenêtres « Volt » ouvertes par le navigateur en mode appli.
-fn ui_windows() -> Vec<isize> {
-    unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
-        let out = &mut *(l.0 as *mut Vec<isize>);
-        let mut t = [0u16; 64];
-        let n = GetWindowTextW(h, &mut t);
-        if n > 0 && String::from_utf16_lossy(&t[..n as usize]) == "Volt" && IsWindowVisible(h).as_bool() {
-            let mut c = [0u16; 64];
-            let m = GetClassNameW(h, &mut c);
-            if String::from_utf16_lossy(&c[..m.max(0) as usize]).starts_with("Chrome_WidgetWin") {
-                out.push(h.0 as isize);
-            }
-        }
-        BOOL(1)
-    }
-    let mut found: Vec<isize> = Vec::new();
-    unsafe {
-        let _ = EnumWindows(Some(cb), LPARAM(&mut found as *mut Vec<isize> as isize));
-    }
-    found
-}
-
-/// Le navigateur retient la dernière taille de la fenêtre : Volt la remet au format compact, centrée.
-fn fit_ui_window(before: Vec<isize>) {
-    std::thread::spawn(move || {
-        for _ in 0..40 {
-            std::thread::sleep(std::time::Duration::from_millis(150));
-            let new: Vec<isize> = ui_windows().into_iter().filter(|h| !before.contains(h)).collect();
-            if let Some(&h) = new.first() {
-                unsafe {
-                    let h = HWND(h as *mut _);
-                    let x = (GetSystemMetrics(SM_CXSCREEN) - UI_W) / 2;
-                    let y = (GetSystemMetrics(SM_CYSCREEN) - UI_H) / 2;
-                    let _ = ShowWindow(h, SW_RESTORE);
-                    let _ = SetWindowPos(h, HWND::default(), x, y, UI_W, UI_H, SWP_NOZORDER);
-                    let _ = SetForegroundWindow(h);
-                }
-                return;
-            }
-        }
-    });
-}
-
-/// Ouvre la fenêtre de réglage : la fenêtre Volt, ou le navigateur si WebView2 manque.
 /// Quitte Volt en retirant son icône de la zone de notification.
 pub fn quit() -> ! {
     tray::remove();
     std::process::exit(0)
 }
 
-pub fn open_ui(port: u16) {
+/// Ouvre (ou remontre) la fenêtre de réglage.
+pub fn open_ui() {
     if !uiwin::send(uiwin::UiEvent::Open) {
-        open_ui_browser(port);
+        // La boucle de la fenêtre ne tourne pas encore (tout début du démarrage) : on réessaie.
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let _ = uiwin::send(uiwin::UiEvent::Open);
+        });
     }
 }
 
-/// Repli : la page dans un navigateur.
-pub fn open_ui_browser(port: u16) {
-    let url = format!("http://127.0.0.1:{port}/");
-    // Navigateurs qui savent ouvrir une page en fenêtre d'appli (--app), cherchés à leurs emplacements habituels.
-    let env = |k: &str| std::env::var(k).unwrap_or_default();
-    let roots = [env("ProgramFiles(x86)"), env("ProgramFiles"), env("LOCALAPPDATA")];
-    let rels = [
-        r"Microsoft\Edge\Application\msedge.exe",
-        r"Google\Chrome\Application\chrome.exe",
-        r"BraveSoftware\Brave-Browser\Application\brave.exe",
-    ];
-    let found = rels.iter().find_map(|rel| {
-        roots
-            .iter()
-            .filter(|r| !r.is_empty())
-            .map(|r| std::path::Path::new(r).join(rel))
-            .find(|p| p.exists())
-    });
-    let mut c = match found {
-        Some(exe) => {
-            let mut c = std::process::Command::new(exe);
-            c.arg(format!("--app={url}")).arg(format!("--window-size={UI_W},{UI_H}"));
-            fit_ui_window(ui_windows());
-            c
+/// Un seul Volt à la fois : verrou système nommé, libéré par Windows à la fermeture (même en cas de plantage).
+/// Vrai si ce Volt est le seul ; le verrou reste pris jusqu'à la fin du programme.
+fn single_instance(wait: bool) -> bool {
+    use windows::core::w;
+    use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows::Win32::System::Threading::CreateMutexW;
+    // Après une mise à jour, l'ancienne version quitte dans la seconde : on l'attend jusqu'à 10 s.
+    for _ in 0..(if wait { 40 } else { 1 }) {
+        unsafe {
+            if let Ok(h) = CreateMutexW(None, BOOL::from(true), w!("Local\\VoltAudioController")) {
+                if GetLastError() != ERROR_ALREADY_EXISTS {
+                    std::mem::forget(h); // garder le verrou pour toute la vie du programme
+                    return true;
+                }
+                let _ = windows::Win32::Foundation::CloseHandle(h);
+            }
         }
-        None => {
-            // Aucun : navigateur par défaut, dans un onglet normal.
-            let mut c = std::process::Command::new("rundll32");
-            c.args(["url.dll,FileProtocolHandler", &url]);
-            c
-        }
-    };
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000); // pas de fenêtre de console
+        std::thread::sleep(std::time::Duration::from_millis(250));
     }
-    let _ = c.spawn();
+    false
 }
 
-/// Demande à la copie de Volt déjà lancée d'afficher sa fenêtre.
-fn show_running(port: u16) {
-    use std::io::Write;
-    if let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", port)) {
-        let _ = write!(s, "GET /show HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
-        let mut buf = [0u8; 256];
-        let _ = std::io::Read::read(&mut s, &mut buf);
+/// Un 2e Volt demande au premier d'afficher sa fenêtre, via la fenêtre de surimpression.
+fn show_running() {
+    use windows::core::w;
+    unsafe {
+        if let Ok(h) = FindWindowW(w!("VoltOverlay"), None) {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+            let _ = PostMessageW(h, overlay::WM_OPEN_UI, WPARAM(0), LPARAM(0));
+        }
     }
 }
 
@@ -285,44 +224,23 @@ pub fn on_hotkey(id: usize) {
     }
 }
 
-fn token() -> String {
-    let mut b = [0u8; 24];
-    let _ = getrandom::getrandom(&mut b);
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
 fn main() {
     let cfg = config::load();
-    let port = cfg.ui_port;
-
-    // Déjà lancé ? On rouvre simplement la fenêtre de réglage.
     update::cleanup();
     let after_update = std::env::args().any(|a| a == "--after-update");
-
-    // Après une mise à jour, l'ancienne version libère le port dans la seconde.
-    let mut server = tiny_http::Server::http(("127.0.0.1", port));
-    for _ in 0..40 {
-        if server.is_ok() || !after_update {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(250));
-        server = tiny_http::Server::http(("127.0.0.1", port));
-    }
-    // Déjà lancé ? On rouvre simplement la fenêtre de réglage.
     let background = std::env::args().any(|a| a == "--background");
-    let server = match server {
-        Ok(s) => s,
-        Err(_) => {
-            if !after_update && !background {
-                show_running(port);
-            }
-            return;
+
+    // Déjà lancé ? On rouvre simplement la fenêtre de réglage du Volt existant.
+    if !single_instance(after_update) {
+        if !after_update && !background {
+            show_running();
         }
-    };
+        return;
+    }
 
     autostart::migrate();
     overlay::set_bottom(cfg.overlay_bottom);
-    let _ = APP.set(App { cfg: Mutex::new(cfg), selected: AtomicUsize::new(0), token: token() });
+    let _ = APP.set(App { cfg: Mutex::new(cfg), selected: AtomicUsize::new(0) });
     let (tx, rx) = channel();
     let _ = TX.set(Mutex::new(tx));
 
@@ -349,12 +267,6 @@ fn main() {
             }
         }
     });
-    std::thread::spawn(move || {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
-        server::run(server, port);
-    });
 
     unsafe {
         let _ = overlay::create();
@@ -371,5 +283,5 @@ fn main() {
         overlay::show('\u{E895}', "Volt mis à jour", &format!("Version {}", update::current()), None, ms + 1500);
     }
     // Boucle de messages du fil principal : fenêtre de réglage, surimpression, raccourcis, crochet clavier.
-    uiwin::run(port, after_update || !background);
+    uiwin::run(after_update || !background);
 }

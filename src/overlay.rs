@@ -11,6 +11,8 @@ const W: i32 = 400;
 const H: i32 = 100;
 const KEY: u32 = 0x00FF00FF; // magenta = transparent
 pub const WM_SHOW: u32 = WM_APP + 1;
+/// Envoyé par un 2e Volt : afficher la fenêtre de réglage.
+pub const WM_OPEN_UI: u32 = WM_APP + 3;
 
 pub struct Content {
     pub glyph: char,
@@ -142,6 +144,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
         WM_TIMER => {
             let _ = KillTimer(hwnd, 1);
             let _ = ShowWindow(hwnd, SW_HIDE);
+            LRESULT(0)
+        }
+        WM_OPEN_UI => {
+            crate::open_ui();
             LRESULT(0)
         }
         WM_HOTKEY => {

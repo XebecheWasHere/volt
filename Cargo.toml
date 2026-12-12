@@ -1,13 +1,11 @@
 [package]
 name = "volt"
-version = "0.7.2"
+version = "0.8.0"
 edition = "2021"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tiny_http = "0.12"
-getrandom = "0.2"
 tao = "0.38"
 wry = "0.58"
 windows-core = "0.58"
@@ -29,6 +27,7 @@ windows = { version = "0.58", features = [
   "Win32_System_Registry",
   "Win32_Graphics_Dwm",
   "Win32_UI_Shell",
+  "Win32_Security",
 ] }
 
 [profile.release]

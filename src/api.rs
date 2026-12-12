@@ -1,23 +1,22 @@
-//! Petit serveur local (127.0.0.1) qui sert la fenêtre de réglage.
+//! Ce que la fenêtre de réglage demande à Volt (/api/...).
+//! Pas de serveur ni de port : la fenêtre WebView2 passe ses requêtes directement à `handle`
+//! (protocole maison « volt », voir uiwin.rs). Aucun autre programme ne peut les envoyer.
 use crate::{app, audio, autostart, config, overlay, update};
 use serde_json::{json, Value};
-use std::io::Read;
 use std::sync::atomic::Ordering;
-use tiny_http::{Header, Request, Response, Server};
 
-const UI: &str = include_str!("../ui.html");
+pub const UI: &str = include_str!("../ui.html");
 
-fn reply(req: Request, code: u16, body: String, ctype: &str) {
-    let h = Header::from_bytes("Content-Type", format!("{ctype}; charset=utf-8")).unwrap();
-    let _ = req.respond(Response::from_string(body).with_status_code(code).with_header(h));
+/// Réponse à la page : code HTTP, type, contenu, et « quitter Volt juste après ».
+pub struct Reply {
+    pub code: u16,
+    pub ctype: &'static str,
+    pub body: Vec<u8>,
+    pub quit_after: bool,
 }
 
-fn header(req: &Request, name: &'static str) -> String {
-    req.headers()
-        .iter()
-        .find(|h| h.field.equiv(name))
-        .map(|h| h.value.as_str().to_string())
-        .unwrap_or_default()
+fn ok(v: Value) -> Reply {
+    Reply { code: 200, ctype: "application/json", body: v.to_string().into_bytes(), quit_after: false }
 }
 
 fn desc(t: &config::Track) -> String {
@@ -235,66 +234,31 @@ fn post(path: &str, body: &Value) {
     }
 }
 
-pub fn run(server: Server, port: u16) {
-    let hosts = [format!("127.0.0.1:{port}"), format!("localhost:{port}")];
-    for mut req in server.incoming_requests() {
-        let host_ok = hosts.contains(&header(&req, "Host")); // protège contre le DNS rebinding
-        let token_ok = header(&req, "X-Token") == app().token;
-        let url = req.url().to_string();
-        let is_post = *req.method() == tiny_http::Method::Post;
-        if !host_ok {
-            reply(req, 403, "{}".into(), "application/json");
-            continue;
+/// Traite une requête de la page. Appelée sur un fil à part : peut prendre du temps (mise à jour).
+pub fn handle(is_post: bool, url: &str, body: &[u8]) -> Reply {
+    let url = url.split('?').next().unwrap_or("");
+    if url == "/" || url.is_empty() {
+        // Chaque ouverture de la fenêtre relance une vérification des mises à jour.
+        std::thread::spawn(update::check);
+        return Reply { code: 200, ctype: "text/html; charset=utf-8", body: UI.as_bytes().to_vec(), quit_after: false };
+    }
+    match (is_post, url) {
+        (false, "/api/levels") => ok(json!(audio::levels())),
+        (false, "/api/state") => ok(snapshot()),
+        (true, "/api/check") => {
+            update::check();
+            ok(snapshot())
         }
-        if url == "/show" {
-            // Une 2e copie de Volt demande d'afficher la fenêtre (sans jeton : n'expose rien).
-            crate::open_ui(port);
-            reply(req, 200, "{}".into(), "application/json");
-            continue;
+        (true, "/api/update") => match update::apply(true) {
+            Ok(v) => Reply { quit_after: true, ..ok(json!({ "ok": true, "version": v })) },
+            Err(e) => ok(json!({ "error": e })),
+        },
+        (true, "/api/quit") => Reply { quit_after: true, ..ok(json!({})) },
+        (true, _) => {
+            let body: Value = serde_json::from_slice(&body[..body.len().min(64 * 1024)]).unwrap_or(Value::Null);
+            post(url, &body);
+            ok(json!({}))
         }
-        if url == "/" && !is_post {
-            // Chaque ouverture de la fenêtre relance une vérification des mises à jour.
-            std::thread::spawn(update::check);
-            reply(req, 200, UI.replace("__TOKEN__", &app().token), "text/html");
-            continue;
-        }
-        if !token_ok {
-            reply(req, 403, "{}".into(), "application/json");
-            continue;
-        }
-        if url == "/api/levels" {
-            reply(req, 200, json!(audio::levels()).to_string(), "application/json");
-        } else if url == "/api/state" {
-            reply(req, 200, snapshot().to_string(), "application/json");
-        } else if is_post {
-            let mut s = String::new();
-            let _ = req.as_reader().take(64 * 1024).read_to_string(&mut s);
-            let body: Value = serde_json::from_str(&s).unwrap_or(Value::Null);
-            if url == "/api/check" {
-                update::check();
-                reply(req, 200, snapshot().to_string(), "application/json");
-                continue;
-            }
-            if url == "/api/update" {
-                match update::apply(true) {
-                    Ok(v) => {
-                        reply(req, 200, json!({ "ok": true, "version": v }).to_string(), "application/json");
-                        crate::quit();
-                    }
-                    Err(e) => {
-                        reply(req, 200, json!({ "error": e }).to_string(), "application/json");
-                        continue;
-                    }
-                }
-            }
-            if url == "/api/quit" {
-                reply(req, 200, "{}".into(), "application/json");
-                crate::quit();
-            }
-            post(&url, &body);
-            reply(req, 200, "{}".into(), "application/json");
-        } else {
-            reply(req, 404, "{}".into(), "application/json");
-        }
+        _ => Reply { code: 404, ..ok(json!({})) },
     }
 }

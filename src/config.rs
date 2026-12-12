@@ -30,7 +30,6 @@ pub struct Output {
 pub struct Config {
     pub step: f32,
     pub overlay_ms: u32,
-    pub ui_port: u16,
     #[serde(default)]
     pub overlay_bottom: bool,
     pub tracks: Vec<Track>,
@@ -89,7 +88,6 @@ impl Default for Config {
         Config {
             step: 0.02,
             overlay_ms: 1500,
-            ui_port: 8765,
             overlay_bottom: false,
             names: BTreeMap::new(),
             colors: BTreeMap::new(),
