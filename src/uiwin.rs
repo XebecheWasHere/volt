@@ -87,10 +87,13 @@ pub fn run(port: u16, open_now: bool) -> ! {
         *control_flow = ControlFlow::Wait;
         match event {
             Event::UserEvent(UiEvent::Open) => {
-                if let Some((w, _)) = &ui {
+                if let Some((w, wv)) = &ui {
+                    // Fenêtre cachée ou réduite : on la remontre telle quelle et on revérifie les mises à jour.
+                    let _ = wv.set_visible(true);
                     w.set_visible(true);
                     w.set_minimized(false);
                     w.set_focus();
+                    std::thread::spawn(crate::update::check);
                 } else {
                     match build(target, port) {
                         Ok(v) => ui = Some(v),
@@ -108,9 +111,13 @@ pub fn run(port: u16, open_now: bool) -> ! {
                     w.set_minimized(true);
                 }
             }
-            // Fermer la fenêtre libère WebView2 ; Volt continue de tourner en arrière-plan.
+            // Fermer cache la fenêtre au lieu de la détruire : recréer WebView2 dans le même
+            // processus est fragile, et le triple appui ne rouvrait plus rien. Volt reste actif.
             Event::UserEvent(UiEvent::Close) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                ui = None;
+                if let Some((w, wv)) = &ui {
+                    let _ = wv.set_visible(false); // la page passe en « cachée » et arrête ses relevés
+                    w.set_visible(false);
+                }
             }
             _ => {}
         }

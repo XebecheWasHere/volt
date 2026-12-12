@@ -262,7 +262,7 @@ function renderSettings(){
 }
 function render(){if(!S)return;applyTheme();renderTop();renderStrips();renderDrawer();renderOuts();renderSettings()}
 
-async function poll(){if(!busy&&!updating&&!listOpen){try{S=await api("/api/state");render()}catch(e){$("st").textContent="Volt est arrêté";$("st").className="state off"}}setTimeout(poll,1500)}
+async function poll(){if(!busy&&!updating&&!listOpen&&!document.hidden){try{S=await api("/api/state");render()}catch(e){$("st").textContent="Volt est arrêté";$("st").className="state off"}}setTimeout(poll,1500)}
 const showSettings=on=>{$("settings").hidden=!on;$("mainView").hidden=on;$("setBtn").setAttribute("aria-expanded",on);if(on)renderSettings()};
 
 // ----- cadre dynamique autour des applis du panneau ouvert
