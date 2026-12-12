@@ -127,6 +127,9 @@ unsafe fn paint(hwnd: HWND) {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if crate::tray::handle(hwnd, msg, l) {
+        return LRESULT(0);
+    }
     match msg {
         WM_SHOW => {
             let _ = InvalidateRect(hwnd, None, BOOL::from(true));

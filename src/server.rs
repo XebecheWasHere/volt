@@ -279,7 +279,7 @@ pub fn run(server: Server, port: u16) {
                 match update::apply(true) {
                     Ok(v) => {
                         reply(req, 200, json!({ "ok": true, "version": v }).to_string(), "application/json");
-                        std::process::exit(0);
+                        crate::quit();
                     }
                     Err(e) => {
                         reply(req, 200, json!({ "error": e }).to_string(), "application/json");
@@ -289,7 +289,7 @@ pub fn run(server: Server, port: u16) {
             }
             if url == "/api/quit" {
                 reply(req, 200, "{}".into(), "application/json");
-                std::process::exit(0);
+                crate::quit();
             }
             post(&url, &body);
             reply(req, 200, "{}".into(), "application/json");

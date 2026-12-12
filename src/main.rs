@@ -14,6 +14,7 @@ mod autostart;
 mod config;
 mod overlay;
 mod server;
+mod tray;
 mod uiwin;
 mod update;
 
@@ -213,6 +214,12 @@ fn fit_ui_window(before: Vec<isize>) {
 }
 
 /// Ouvre la fenêtre de réglage : la fenêtre Volt, ou le navigateur si WebView2 manque.
+/// Quitte Volt en retirant son icône de la zone de notification.
+pub fn quit() -> ! {
+    tray::remove();
+    std::process::exit(0)
+}
+
 pub fn open_ui(port: u16) {
     if !uiwin::send(uiwin::UiEvent::Open) {
         open_ui_browser(port);
@@ -325,7 +332,7 @@ fn main() {
         update::check();
         // Mises à jour automatiques : installe et relance Volt sans ouvrir la fenêtre.
         if app().cfg.lock().unwrap().auto_update && update::available().is_some() && update::apply(false).is_ok() {
-            std::process::exit(0);
+            quit();
         }
         std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
     });
@@ -351,6 +358,7 @@ fn main() {
 
     unsafe {
         let _ = overlay::create();
+        tray::add(overlay::hwnd());
         let hinst = GetModuleHandleW(None).unwrap_or_default();
         let _hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), hinst, 0);
         for (i, key) in ['1', '2', '3', '4', '5'].iter().enumerate() {
