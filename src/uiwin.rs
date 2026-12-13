@@ -59,12 +59,19 @@ fn build(target: &EventLoopWindowTarget<UiEvent>) -> Result<(Window, WebView), B
         );
     }
 
+    // Les commandes multimédia qui arrivent à la fenêtre (ou remontent de la page) restent chez Volt.
+    unsafe {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::Shell::SetWindowSubclass;
+        let _ = SetWindowSubclass(HWND(window.hwnd() as *mut _), Some(appcommand_proc), 1, 0);
+    }
+
     let proxy = PROXY.get().ok_or("boucle absente")?.lock().unwrap().clone();
     let webview = WebViewBuilder::new()
-        // Sans HardwareMediaKeyHandling : WebView2 captait le bouton multimédia quand la fenêtre
-        // avait le focus et relançait la lecture (Spotify…) en plus de l'action de Volt.
+        // Les trois premiers sont les réglages par défaut de wry ; HardwareMediaKeyHandling coupé
+        // pour que le moteur de la page ne s'occupe jamais lui-même des touches multimédia.
         .with_additional_browser_args(
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling,MediaSessionService",
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling",
         )
         .with_asynchronous_custom_protocol("volt".into(), |_id, req, responder| {
             // Chaque requête sur son propre fil : la fenêtre ne gèle pas pendant une mise à jour.
@@ -102,6 +109,26 @@ fn build(target: &EventLoopWindowTarget<UiEvent>) -> Result<(Window, WebView), B
         })
         .build(&window)?;
     Ok((window, webview))
+}
+
+/// Sous-classe de la fenêtre : WM_APPCOMMAND (lecture/pause, piste, volume) n'est pas rendu à
+/// Windows, qui sinon le transmettrait au lecteur de musique.
+unsafe extern "system" fn appcommand_proc(
+    hwnd: windows::Win32::Foundation::HWND,
+    msg: u32,
+    w: windows::Win32::Foundation::WPARAM,
+    l: windows::Win32::Foundation::LPARAM,
+    _id: usize,
+    _data: usize,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::WM_APPCOMMAND;
+    if msg == WM_APPCOMMAND {
+        let cmd = ((l.0 as usize >> 16) & 0x0FFF) as u32;
+        if crate::on_appcommand(cmd) {
+            return windows::Win32::Foundation::LRESULT(1);
+        }
+    }
+    windows::Win32::UI::Shell::DefSubclassProc(hwnd, msg, w, l)
 }
 
 /// Fait tourner la boucle de messages du fil principal (fenêtre, surimpression, raccourcis).

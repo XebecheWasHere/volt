@@ -154,33 +154,32 @@ const VK_MEDIA_NEXT: u32 = 0xB0;
 const VK_MEDIA_PREV: u32 = 0xB1; // triple appui sur le bouton multimédia
 const VK_MEDIA_PLAY_PAUSE: u32 = 0xB3;
 
-/// Journal des dernières touches multimédia vues par le crochet (diagnostic, touches_multimedia.log).
+/// Journal de diagnostic (touches_multimedia.log) : dernières touches multimédia vues.
 static KEY_LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static KEY_LOG_DIRTY: AtomicBool = AtomicBool::new(false);
 /// Nombre total de touches vues par le crochet (toutes touches, seul le nombre est gardé).
 static KEYS_SEEN: AtomicUsize = AtomicUsize::new(0);
 static HOOK_STATUS: Mutex<String> = Mutex::new(String::new());
+/// Moment (ms depuis le démarrage) de la dernière touche multimédia prise par le crochet.
+static LAST_HOOK_MS: AtomicUsize = AtomicUsize::new(0);
 
-fn set_hook_status(s: String) {
-    *HOOK_STATUS.lock().unwrap() = s;
-    KEY_LOG_DIRTY.store(true, Ordering::Relaxed);
+fn now_ms() -> usize {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as usize + 1000
 }
 
-unsafe fn log_key(k: &KBDLLHOOKSTRUCT, m: u32, injected: bool) {
-    let fg = GetForegroundWindow();
-    let mut buf = [0u16; 64];
-    let n = GetClassNameW(fg, &mut buf).max(0) as usize;
-    let class = String::from_utf16_lossy(&buf[..n]);
-    let line = format!(
-        "t={} vk=0x{:02X} {} injecte={} premier_plan={}",
-        k.time,
-        k.vkCode,
-        if m == WM_KEYDOWN || m == WM_SYSKEYDOWN { "appui" } else { "relache" },
-        injected,
-        class
-    );
+fn set_hook_status(s: String) {
+    let mut cur = HOOK_STATUS.lock().unwrap();
+    if *cur != s {
+        *cur = s;
+        KEY_LOG_DIRTY.store(true, Ordering::Relaxed);
+    }
+}
+
+fn log_line(line: String) {
+    // try_lock : le crochet clavier ne doit jamais attendre.
     if let Ok(mut v) = KEY_LOG.try_lock() {
-        v.push(line);
+        v.push(format!("{:>8} ms  {line}", now_ms()));
         let len = v.len();
         if len > 60 {
             v.drain(..len - 60);
@@ -189,16 +188,20 @@ unsafe fn log_key(k: &KBDLLHOOKSTRUCT, m: u32, injected: bool) {
     }
 }
 
+unsafe fn foreground_class() -> String {
+    let mut buf = [0u16; 64];
+    let n = GetClassNameW(GetForegroundWindow(), &mut buf).max(0) as usize;
+    String::from_utf16_lossy(&buf[..n])
+}
+
+/// Écrit le journal s'il a changé (appelé toutes les 2 s, hors du crochet).
 fn flush_key_log() {
-    static LAST_SEEN: AtomicUsize = AtomicUsize::new(usize::MAX);
-    let seen = KEYS_SEEN.load(Ordering::Relaxed);
-    let changed = LAST_SEEN.swap(seen, Ordering::Relaxed) != seen;
-    if KEY_LOG_DIRTY.swap(false, Ordering::Relaxed) || changed {
+    if KEY_LOG_DIRTY.swap(false, Ordering::Relaxed) {
         let mut text = format!(
             "Volt {}\r\nCrochet clavier : {}\r\nTouches vues par le crochet depuis le démarrage : {}\r\n\r\n",
             update::current(),
             HOOK_STATUS.lock().unwrap(),
-            seen
+            KEYS_SEEN.load(Ordering::Relaxed)
         );
         text.push_str(&KEY_LOG.lock().unwrap().join("\r\n"));
         let _ = std::fs::write(config::path().with_file_name("touches_multimedia.log"), text);
@@ -222,14 +225,78 @@ unsafe extern "system" fn kb_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         };
         if let Some(c) = cmd {
             let m = w.0 as u32;
-            log_key(k, m, injected);
-            if m == WM_KEYDOWN || m == WM_SYSKEYDOWN {
+            let down = m == WM_KEYDOWN || m == WM_SYSKEYDOWN;
+            LAST_HOOK_MS.store(now_ms(), Ordering::Relaxed);
+            log_line(format!(
+                "touche vk=0x{:02X} {} injectee={} premier_plan={}",
+                k.vkCode,
+                if down { "appui" } else { "relache" },
+                injected,
+                foreground_class()
+            ));
+            if down {
                 send(c);
             }
             return LRESULT(1); // Windows ne reçoit pas la touche
         }
     }
     CallNextHookEx(HHOOK::default(), code, w, l)
+}
+
+/// Commande multimédia (WM_APPCOMMAND) arrivée jusqu'à la fenêtre de Volt, donc passée à côté du
+/// crochet clavier. Volt la garde pour lui : sans ça, Windows la transmet au lecteur (Spotify…),
+/// qui relance la lecture. Vrai si la commande est prise.
+pub fn on_appcommand(cmd: u32) -> bool {
+    let c = match cmd {
+        10 => Cmd::Up,                   // APPCOMMAND_VOLUME_UP
+        9 => Cmd::Down,                  // APPCOMMAND_VOLUME_DOWN
+        14 | 46 | 47 => Cmd::NextTrack,  // MEDIA_PLAY_PAUSE, MEDIA_PLAY, MEDIA_PAUSE
+        11 => Cmd::NextOutput,           // MEDIA_NEXTTRACK
+        12 => Cmd::OpenUi,               // MEDIA_PREVIOUSTRACK
+        _ => return false,
+    };
+    // Si le crochet vient déjà de traiter la touche, on ne fait pas l'action une 2e fois.
+    let doublon = now_ms().saturating_sub(LAST_HOOK_MS.load(Ordering::Relaxed)) < 400;
+    log_line(format!("commande WM_APPCOMMAND {cmd} recue par la fenetre de Volt (doublon={doublon})"));
+    if !doublon {
+        send(c);
+    }
+    true
+}
+
+/// Fil du crochet clavier : un fil à lui, prioritaire, qui ne fait que répondre à Windows.
+/// Le fil principal fait tourner la fenêtre WebView2 ; s'il est occupé, un crochet posé dessus
+/// répond trop tard et Windows laisse passer la touche, puis finit par retirer le crochet.
+unsafe fn hook_thread() {
+    use windows::Win32::System::Threading::{GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
+    let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    let hinst = GetModuleHandleW(None).unwrap_or_default();
+    let install = || {
+        let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), hinst, 0);
+        set_hook_status(match &h {
+            Ok(_) => format!("installé (fil {})", GetCurrentThreadId()),
+            Err(e) => format!("ÉCHEC de l'installation : {e}"),
+        });
+        h.ok()
+    };
+    let mut hook = install();
+    // Réinstallé toutes les 5 s : Windows retire sans prévenir un crochet jugé trop lent, et le
+    // dernier crochet posé passe en premier (devant ceux de Synapse, Spotify… posés après Volt).
+    let _ = SetTimer(None, 0, 5_000, None);
+    let mut msg = MSG::default();
+    while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        if msg.message == WM_TIMER && msg.hwnd.0.is_null() {
+            // Le nouveau d'abord, l'ancien ensuite : aucune touche ne passe entre les deux.
+            let old = hook.take();
+            hook = install();
+            if let Some(h) = old {
+                let _ = UnhookWindowsHookEx(h);
+            }
+            continue;
+        }
+        let _ = TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
 }
 
 /// Quitte Volt en retirant son icône de la zone de notification.
@@ -356,36 +423,7 @@ fn main() {
     unsafe {
         let _ = overlay::create();
         tray::add(overlay::hwnd());
-        // Crochet clavier sur son propre fil : le fil principal fait tourner la fenêtre WebView2.
-        // Quand elle est ouverte et occupée, le crochet répondait trop tard, Windows laissait
-        // passer la touche et le bouton multimédia relançait la lecture.
-        std::thread::spawn(|| {
-            let hinst = GetModuleHandleW(None).unwrap_or_default();
-            let install = || {
-                let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), hinst, 0);
-                set_hook_status(match &h {
-                    Ok(_) => format!("installé (fil {})", windows::Win32::System::Threading::GetCurrentThreadId()),
-                    Err(e) => format!("ÉCHEC de l'installation : {e}"),
-                });
-                h
-            };
-            let mut hook = install();
-            // Windows retire sans prévenir un crochet qui a trop tardé à répondre :
-            // on le réinstalle toutes les 30 s pour qu'il ne reste jamais mort.
-            let _ = SetTimer(None, 0, 30_000, None);
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                if msg.message == WM_TIMER && msg.hwnd.0.is_null() {
-                    if let Ok(h) = hook {
-                        let _ = UnhookWindowsHookEx(h);
-                    }
-                    hook = install();
-                    continue;
-                }
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-        });
+        std::thread::spawn(|| hook_thread());
         for (i, key) in ['1', '2', '3', '4', '5'].iter().enumerate() {
             let _ = RegisterHotKey(overlay::hwnd(), i as i32 + 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, *key as u32);
         }
