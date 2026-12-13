@@ -154,26 +154,61 @@ const VK_MEDIA_NEXT: u32 = 0xB0;
 const VK_MEDIA_PREV: u32 = 0xB1; // triple appui sur le bouton multimédia
 const VK_MEDIA_PLAY_PAUSE: u32 = 0xB3;
 
+/// Journal des dernières touches multimédia vues par le crochet (diagnostic, touches_multimedia.log).
+static KEY_LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static KEY_LOG_DIRTY: AtomicBool = AtomicBool::new(false);
+
+unsafe fn log_key(k: &KBDLLHOOKSTRUCT, m: u32, injected: bool) {
+    let fg = GetForegroundWindow();
+    let mut buf = [0u16; 64];
+    let n = GetClassNameW(fg, &mut buf).max(0) as usize;
+    let class = String::from_utf16_lossy(&buf[..n]);
+    let line = format!(
+        "t={} vk=0x{:02X} {} injecte={} premier_plan={}",
+        k.time,
+        k.vkCode,
+        if m == WM_KEYDOWN || m == WM_SYSKEYDOWN { "appui" } else { "relache" },
+        injected,
+        class
+    );
+    if let Ok(mut v) = KEY_LOG.try_lock() {
+        v.push(line);
+        let len = v.len();
+        if len > 60 {
+            v.drain(..len - 60);
+        }
+        KEY_LOG_DIRTY.store(true, Ordering::Relaxed);
+    }
+}
+
+fn flush_key_log() {
+    if KEY_LOG_DIRTY.swap(false, Ordering::Relaxed) {
+        let text = KEY_LOG.lock().unwrap().join("\r\n");
+        let _ = std::fs::write(config::path().with_file_name("touches_multimedia.log"), text);
+    }
+}
+
 unsafe extern "system" fn kb_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code >= 0 {
         let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
+        // Les touches « injectées » sont aussi prises : Razer Synapse renvoie parfois les touches
+        // multimédia par logiciel, et elles passaient jusqu'au lecteur. Volt n'en injecte jamais.
         let injected = (k.flags.0 & LLKHF_INJECTED.0) != 0;
-        if !injected {
-            let cmd = match k.vkCode {
-                VK_VOLUME_UP => Some(Cmd::Up),
-                VK_VOLUME_DOWN => Some(Cmd::Down),
-                VK_MEDIA_PLAY_PAUSE => Some(Cmd::NextTrack),
-                VK_MEDIA_NEXT => Some(Cmd::NextOutput),
-                VK_MEDIA_PREV => Some(Cmd::OpenUi),
-                _ => None,
-            };
-            if let Some(c) = cmd {
-                let m = w.0 as u32;
-                if m == WM_KEYDOWN || m == WM_SYSKEYDOWN {
-                    send(c);
-                }
-                return LRESULT(1); // Windows ne reçoit pas la touche
+        let cmd = match k.vkCode {
+            VK_VOLUME_UP => Some(Cmd::Up),
+            VK_VOLUME_DOWN => Some(Cmd::Down),
+            VK_MEDIA_PLAY_PAUSE => Some(Cmd::NextTrack),
+            VK_MEDIA_NEXT => Some(Cmd::NextOutput),
+            VK_MEDIA_PREV => Some(Cmd::OpenUi),
+            _ => None,
+        };
+        if let Some(c) = cmd {
+            let m = w.0 as u32;
+            log_key(k, m, injected);
+            if m == WM_KEYDOWN || m == WM_SYSKEYDOWN {
+                send(c);
             }
+            return LRESULT(1); // Windows ne reçoit pas la touche
         }
     }
     CallNextHookEx(HHOOK::default(), code, w, l)
@@ -295,6 +330,7 @@ fn main() {
             if VOL_DIRTY.swap(false, Ordering::Relaxed) {
                 config::save(&app().cfg.lock().unwrap());
             }
+            flush_key_log();
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
     });
