@@ -302,8 +302,18 @@ fn main() {
     unsafe {
         let _ = overlay::create();
         tray::add(overlay::hwnd());
-        let hinst = GetModuleHandleW(None).unwrap_or_default();
-        let _hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), hinst, 0);
+        // Crochet clavier sur son propre fil : le fil principal fait tourner la fenêtre WebView2.
+        // Quand elle est ouverte et occupée, le crochet répondait trop tard, Windows laissait
+        // passer la touche et le bouton multimédia relançait la lecture.
+        std::thread::spawn(|| {
+            let hinst = GetModuleHandleW(None).unwrap_or_default();
+            let _hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), hinst, 0);
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        });
         for (i, key) in ['1', '2', '3', '4', '5'].iter().enumerate() {
             let _ = RegisterHotKey(overlay::hwnd(), i as i32 + 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, *key as u32);
         }
@@ -313,6 +323,6 @@ fn main() {
         let ms = app().cfg.lock().unwrap().overlay_ms;
         overlay::show('\u{E895}', "Volt mis à jour", &format!("Version {}", update::current()), None, ms + 1500);
     }
-    // Boucle de messages du fil principal : fenêtre de réglage, surimpression, raccourcis, crochet clavier.
+    // Boucle de messages du fil principal : fenêtre de réglage, surimpression, raccourcis.
     uiwin::run(after_update || !background);
 }
