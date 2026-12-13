@@ -2,12 +2,12 @@
 use crate::config::Track;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
-use windows::core::{Interface, Result, GUID, HRESULT, PCWSTR};
+use windows::core::{Interface, Result, GUID, HRESULT, HSTRING, PCWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{CloseHandle, BOOL};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
-    eConsole, eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
+    eConsole, eRender, IAudioSessionControl, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
     ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ};
@@ -116,54 +116,72 @@ pub fn known_names() -> BTreeMap<String, String> {
     NAMES.lock().unwrap().iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k.clone(), v.clone())).collect()
 }
 
-/// Toutes les sessions audio en cours : (nom de l'exe, contrôle de volume).
-fn sessions() -> Vec<(String, ISimpleAudioVolume)> {
-    let mut out = Vec::new();
+/// Une appli qui joue (ou peut jouer) du son sur une des sorties.
+struct Sess {
+    name: String,
+    pid: u32,
+    vol: ISimpleAudioVolume,
+}
+
+/// Passe sur les sessions audio de TOUTES les sorties actives (pas seulement celle par défaut :
+/// une piste peut avoir sa propre sortie). Donne le n° de processus et la session.
+fn each_session(mut f: impl FnMut(u32, &IAudioSessionControl)) {
     let r: Result<()> = (|| unsafe {
-        let dev = enumerator()?.GetDefaultAudioEndpoint(eRender, eConsole)?;
-        let mgr = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)?;
-        let list = mgr.GetSessionEnumerator()?;
-        for i in 0..list.GetCount()? {
-            let ctl = match list.GetSession(i) {
-                Ok(c) => c,
-                Err(_) => continue,
-            };
-            let ctl2: IAudioSessionControl2 = match ctl.cast() {
-                Ok(c) => c,
-                Err(_) => continue,
-            };
-            let pid = ctl2.GetProcessId().unwrap_or(0);
-            if let (Some(name), Ok(vol)) = (process_name(pid), ctl.cast::<ISimpleAudioVolume>()) {
-                out.push((name, vol));
+        let coll = enumerator()?.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        for d in 0..coll.GetCount()? {
+            let Ok(dev) = coll.Item(d) else { continue };
+            let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
+            let Ok(list) = mgr.GetSessionEnumerator() else { continue };
+            for i in 0..list.GetCount().unwrap_or(0) {
+                let Ok(ctl) = list.GetSession(i) else { continue };
+                let Ok(c2) = ctl.cast::<IAudioSessionControl2>() else { continue };
+                f(c2.GetProcessId().unwrap_or(0), &ctl);
             }
         }
         Ok(())
     })();
     let _ = r;
+}
+
+fn sessions() -> Vec<Sess> {
+    let mut out = Vec::new();
+    each_session(|pid, ctl| {
+        if let (Some(name), Ok(vol)) = (process_name(pid), ctl.cast::<ISimpleAudioVolume>()) {
+            out.push(Sess { name, pid, vol });
+        }
+    });
     out
 }
 
+fn names(ss: &[Sess]) -> Vec<String> {
+    ss.iter().map(|s| s.name.clone()).collect::<BTreeSet<_>>().into_iter().collect()
+}
+
 pub fn running_apps() -> Vec<String> {
-    sessions().into_iter().map(|(n, _)| n).collect::<BTreeSet<_>>().into_iter().collect()
+    names(&sessions())
 }
 
 fn claimed(tracks: &[Track]) -> BTreeSet<String> {
     tracks.iter().flat_map(|t| t.apps.iter().map(|a| a.to_lowercase())).collect()
 }
 
-fn sessions_for(t: &Track, all: &[Track]) -> Vec<(String, ISimpleAudioVolume)> {
-    let ss = sessions();
-    if t.others {
-        let c = claimed(all);
-        ss.into_iter().filter(|(n, _)| !c.contains(n)).collect()
+/// L'appli `exe` fait-elle partie de la piste `t` ? (« Autres » = tout ce qu'aucune piste ne réclame.)
+fn in_track(t: &Track, all: &[Track], exe: &str) -> bool {
+    if t.master {
+        false
+    } else if t.others {
+        !claimed(all).contains(exe)
     } else {
-        let names: BTreeSet<String> = t.apps.iter().map(|a| a.to_lowercase()).collect();
-        ss.into_iter().filter(|(n, _)| names.contains(n)).collect()
+        t.apps.iter().any(|a| a.to_lowercase() == exe)
     }
 }
 
+fn sessions_for(t: &Track, all: &[Track]) -> Vec<Sess> {
+    sessions().into_iter().filter(|s| in_track(t, all, &s.name)).collect()
+}
+
 pub fn apps_in_others(t: &Track, all: &[Track]) -> Vec<String> {
-    sessions_for(t, all).into_iter().map(|(n, _)| n).collect::<BTreeSet<_>>().into_iter().collect()
+    names(&sessions_for(t, all))
 }
 
 pub fn get_volume(t: &Track, all: &[Track]) -> Option<f32> {
@@ -174,7 +192,7 @@ pub fn get_volume(t: &Track, all: &[Track]) -> Option<f32> {
         let ss = sessions_for(t, all);
         // Aucune appli de la piste ne joue : on affiche le volume mémorisé.
         match ss.first() {
-            Some((_, s)) => s.GetMasterVolume().ok(),
+            Some(s) => s.vol.GetMasterVolume().ok(),
             None => t.volume,
         }
     }
@@ -188,8 +206,8 @@ pub fn set_volume(t: &Track, all: &[Track], v: f32) -> Option<f32> {
             return Some(v);
         }
         // Même sans appli ouverte, le volume est retenu (main.rs le mémorise) pour plus tard.
-        for (_, s) in &sessions_for(t, all) {
-            let _ = s.SetMasterVolume(v, std::ptr::null());
+        for s in &sessions_for(t, all) {
+            let _ = s.vol.SetMasterVolume(v, std::ptr::null());
         }
         Some(v)
     }
@@ -199,11 +217,11 @@ pub fn set_volume(t: &Track, all: &[Track], v: f32) -> Option<f32> {
 /// si tu règles une appli à part dans le mélangeur de Windows, Volt ne revient pas dessus).
 pub fn sync_new(t: &Track, all: &[Track], v: f32, seen: &mut BTreeSet<String>) {
     let ss = sessions_for(t, all);
-    let now: BTreeSet<String> = ss.iter().map(|(n, _)| n.clone()).collect();
-    for (n, s) in &ss {
-        if !seen.contains(n) {
+    let now: BTreeSet<String> = ss.iter().map(|s| s.name.clone()).collect();
+    for s in &ss {
+        if !seen.contains(&s.name) {
             unsafe {
-                let _ = s.SetMasterVolume(v.clamp(0.0, 1.0), std::ptr::null());
+                let _ = s.vol.SetMasterVolume(v.clamp(0.0, 1.0), std::ptr::null());
             }
         }
     }
@@ -220,8 +238,8 @@ pub fn set_mute(t: &Track, all: &[Track], m: bool) {
             }
             return;
         }
-        for (_, s) in sessions_for(t, all) {
-            let _ = s.SetMute(BOOL::from(m), std::ptr::null());
+        for s in sessions_for(t, all) {
+            let _ = s.vol.SetMute(BOOL::from(m), std::ptr::null());
         }
     }
 }
@@ -230,24 +248,15 @@ pub fn set_mute(t: &Track, all: &[Track], m: bool) {
 pub fn levels() -> BTreeMap<String, f32> {
     use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
     let mut out: BTreeMap<String, f32> = BTreeMap::new();
-    let r: Result<()> = (|| unsafe {
-        let dev = enumerator()?.GetDefaultAudioEndpoint(eRender, eConsole)?;
-        let mgr = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)?;
-        let list = mgr.GetSessionEnumerator()?;
-        for i in 0..list.GetCount()? {
-            let Ok(ctl) = list.GetSession(i) else { continue };
-            let Ok(c2) = ctl.cast::<IAudioSessionControl2>() else { continue };
-            let Some(name) = process_name(c2.GetProcessId().unwrap_or(0)) else { continue };
-            let Ok(m) = ctl.cast::<IAudioMeterInformation>() else { continue };
-            let p = m.GetPeakValue().unwrap_or(0.0);
-            let e = out.entry(name).or_insert(0.0);
-            if p > *e {
-                *e = p;
-            }
+    each_session(|pid, ctl| unsafe {
+        let Some(name) = process_name(pid) else { return };
+        let Ok(m) = ctl.cast::<IAudioMeterInformation>() else { return };
+        let p = m.GetPeakValue().unwrap_or(0.0);
+        let e = out.entry(name).or_insert(0.0);
+        if p > *e {
+            *e = p;
         }
-        Ok(())
-    })();
-    let _ = r;
+    });
     out
 }
 
@@ -443,4 +452,139 @@ pub fn set_default_output(id: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+// ---------- Sortie par piste ----------
+// Windows sait envoyer chaque appli sur une sortie différente (Paramètres > Son > Mélangeur de
+// volume). Volt utilise la même fonction, non documentée : la fabrique « AudioPolicyConfig ».
+// Son identifiant a changé avec Windows 10 21H2 / Windows 11 ; les deux sont essayés.
+#[windows_core::interface("ab3d4648-e242-459f-b02f-541c70306324")]
+unsafe trait IAudioPolicyConfigRecent: windows_core::IUnknown {}
+#[windows_core::interface("2a59116d-6c4f-45e0-a74f-707e3fef9258")]
+unsafe trait IAudioPolicyConfigAncien: windows_core::IUnknown {}
+
+/// Place de SetPersistedDefaultAudioEndpoint dans la table de l'interface :
+/// 6 fonctions de base (IInspectable) + 19 fonctions qui la précèdent.
+const SET_PERSISTED_ENDPOINT: usize = 25;
+
+/// Identifiant d'une sortie sous la forme attendue par cette fonction de Windows.
+fn device_path(id: &str) -> String {
+    format!(r"\\?\SWD#MMDEVAPI#{id}#{{e6327cad-dcec-4949-ae8a-991e976a79d2}}")
+}
+
+/// Envoie le son d'un processus sur une sortie (`None` : retour à la sortie par défaut de Windows).
+fn route_pid(pid: u32, device: Option<&str>) -> Result<()> {
+    use std::ffi::c_void;
+    use windows::Win32::System::WinRT::RoGetActivationFactory;
+    type SetFn = unsafe extern "system" fn(*mut c_void, u32, i32, i32, *mut c_void) -> HRESULT;
+    unsafe {
+        let class = HSTRING::from("Windows.Media.Internal.AudioPolicyConfig");
+        // L'objet reste en vie tant que `recent` / `ancien` existent (jusqu'à la fin de la fonction).
+        let recent = RoGetActivationFactory::<IAudioPolicyConfigRecent>(&class);
+        let ancien;
+        let raw: *mut c_void = match &recent {
+            Ok(f) => f.as_raw(),
+            Err(_) => {
+                ancien = RoGetActivationFactory::<IAudioPolicyConfigAncien>(&class)?;
+                ancien.as_raw()
+            }
+        };
+        let table = *(raw as *const *const *const c_void);
+        let set: SetFn = std::mem::transmute(*table.add(SET_PERSISTED_ENDPOINT));
+        // Chaîne vide (pointeur nul) = revenir à la sortie par défaut.
+        let hs = device.map(|id| HSTRING::from(device_path(id))).unwrap_or_default();
+        let hs_raw: *mut c_void = std::mem::transmute_copy(&hs);
+        let mut res = Ok(());
+        for role in [0, 1] {
+            // console, multimédia
+            if let Err(e) = set(raw, pid, 0 /* sortie */, role, hs_raw).ok() {
+                res = Err(e);
+            }
+        }
+        res
+    }
+}
+
+/// Ce que Volt a déjà demandé à Windows pour chaque processus (n° -> sortie, vide = par défaut).
+static ROUTED: Mutex<BTreeMap<u32, String>> = Mutex::new(BTreeMap::new());
+
+/// Sortie voulue pour une appli d'après les pistes : `None` si Volt ne doit pas y toucher.
+fn wanted_output<'a>(tracks: &'a [Track], exe: &str) -> Option<&'a str> {
+    tracks.iter().find(|t| in_track(t, tracks, exe)).and_then(|t| t.output.as_deref())
+}
+
+/// Met chaque appli qui joue du son sur la sortie de sa piste. Appelée toutes les 2 s et après un
+/// changement de réglage ; ne redemande rien à Windows pour un processus déjà placé.
+pub fn apply_outputs(tracks: &[Track]) {
+    if tracks.iter().all(|t| t.output.is_none()) {
+        return;
+    }
+    let ss = sessions();
+    let mut routed = ROUTED.lock().unwrap();
+    // Oublie les processus fermés (leur numéro peut resservir).
+    let alive: BTreeSet<u32> = ss.iter().map(|s| s.pid).collect();
+    routed.retain(|pid, _| alive.contains(pid));
+    for s in &ss {
+        let Some(want) = wanted_output(tracks, &s.name) else { continue };
+        if routed.get(&s.pid).map(String::as_str) == Some(want) {
+            continue;
+        }
+        let _ = route_pid(s.pid, (!want.is_empty()).then_some(want));
+        // Retenu même en cas d'échec : pas de nouvel essai toutes les 2 s sur un processus protégé.
+        routed.insert(s.pid, want.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(id: &str, others: bool, apps: &[&str], output: Option<&str>) -> Track {
+        Track {
+            id: id.into(),
+            name: id.into(),
+            icon: String::new(),
+            master: id == "master",
+            others,
+            apps: apps.iter().map(|s| s.to_string()).collect(),
+            muted: false,
+            volume: None,
+            output: output.map(String::from),
+        }
+    }
+
+    fn pistes() -> Vec<Track> {
+        vec![
+            track("master", false, &[], None),
+            track("games", true, &[], Some("")),
+            track("music", false, &["Spotify.exe"], Some("HP")),
+            track("discord", false, &["discord.exe"], None),
+        ]
+    }
+
+    #[test]
+    fn appartenance_aux_pistes() {
+        let t = pistes();
+        assert!(in_track(&t[2], &t, "spotify.exe")); // la casse du réglage ne compte pas
+        assert!(!in_track(&t[2], &t, "discord.exe"));
+        assert!(in_track(&t[1], &t, "jeu.exe")); // « Autres » prend ce que personne ne réclame
+        assert!(!in_track(&t[1], &t, "spotify.exe"));
+        assert!(!in_track(&t[0], &t, "jeu.exe")); // la piste Général n'a pas d'applis
+    }
+
+    #[test]
+    fn sortie_voulue() {
+        let t = pistes();
+        assert_eq!(wanted_output(&t, "spotify.exe"), Some("HP"));
+        assert_eq!(wanted_output(&t, "jeu.exe"), Some("")); // suit la sortie de Windows
+        assert_eq!(wanted_output(&t, "discord.exe"), None); // jamais réglée : Volt n'y touche pas
+    }
+
+    #[test]
+    fn chemin_du_peripherique() {
+        assert_eq!(
+            device_path("{0.0.0.00000000}.{11111111-2222-3333-4444-555555555555}"),
+            r"\\?\SWD#MMDEVAPI#{0.0.0.00000000}.{11111111-2222-3333-4444-555555555555}#{e6327cad-dcec-4949-ae8a-991e976a79d2}"
+        );
+    }
 }

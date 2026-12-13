@@ -4,6 +4,7 @@
 //!   bouton multimédia, double appui -> sortie suivante (casque / haut-parleurs)
 //!   bouton multimédia, triple appui -> ouvrir la fenêtre de réglage
 //!   Ctrl+Alt+1..4    -> choisir une piste, Ctrl+Alt+5 -> sortie suivante
+//! Chaque piste peut avoir sa propre sortie (musique sur les haut-parleurs, Discord dans le casque).
 //! Lancer une 2e fois le .exe rouvre la fenêtre de réglage (verrou système, pas de serveur).
 //! Option --background : ne pas ouvrir la fenêtre au démarrage.
 #![windows_subsystem = "windows"]
@@ -12,6 +13,7 @@
 mod audio;
 mod autostart;
 mod config;
+mod keys;
 mod overlay;
 mod api;
 mod tray;
@@ -21,9 +23,8 @@ mod update;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
-use windows::Win32::Foundation::{BOOL, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{BOOL, LPARAM, WPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -50,8 +51,8 @@ pub fn remember_volume(i: usize, v: f32) {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Cmd {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Cmd {
     Up,
     Down,
     NextTrack,
@@ -60,7 +61,7 @@ enum Cmd {
     OpenUi,
 }
 
-fn send(c: Cmd) {
+pub(crate) fn send(c: Cmd) {
     if let Some(tx) = TX.get() {
         let _ = tx.lock().unwrap().send(c);
     }
@@ -144,94 +145,6 @@ fn worker(rx: std::sync::mpsc::Receiver<Cmd>) {
                 overlay::show(g, &target.label, sub, None, cfg.overlay_ms);
             }
         }
-    }
-}
-
-// Touches envoyées par le BlackWidow V3
-const VK_VOLUME_DOWN: u32 = 0xAE;
-const VK_VOLUME_UP: u32 = 0xAF;
-const VK_MEDIA_NEXT: u32 = 0xB0;
-const VK_MEDIA_PREV: u32 = 0xB1; // triple appui sur le bouton multimédia
-const VK_MEDIA_PLAY_PAUSE: u32 = 0xB3;
-
-/// Moment (ms depuis le démarrage) de la dernière touche multimédia prise par le crochet.
-static LAST_HOOK_MS: AtomicUsize = AtomicUsize::new(0);
-
-fn now_ms() -> usize {
-    static START: OnceLock<std::time::Instant> = OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as usize + 1000
-}
-
-unsafe extern "system" fn kb_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
-    if code >= 0 {
-        let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
-        // Les touches « injectées » par un logiciel (Razer Synapse…) sont prises aussi.
-        let cmd = match k.vkCode {
-            VK_VOLUME_UP => Some(Cmd::Up),
-            VK_VOLUME_DOWN => Some(Cmd::Down),
-            VK_MEDIA_PLAY_PAUSE => Some(Cmd::NextTrack),
-            VK_MEDIA_NEXT => Some(Cmd::NextOutput),
-            VK_MEDIA_PREV => Some(Cmd::OpenUi),
-            _ => None,
-        };
-        if let Some(c) = cmd {
-            let m = w.0 as u32;
-            let down = m == WM_KEYDOWN || m == WM_SYSKEYDOWN;
-            LAST_HOOK_MS.store(now_ms(), Ordering::Relaxed);
-            if down {
-                send(c);
-            }
-            return LRESULT(1); // Windows ne reçoit pas la touche
-        }
-    }
-    CallNextHookEx(HHOOK::default(), code, w, l)
-}
-
-/// Commande multimédia (WM_APPCOMMAND) arrivée jusqu'à la fenêtre de Volt, donc passée à côté du
-/// crochet clavier. Volt la garde pour lui : sans ça, Windows la transmet au lecteur (Spotify…),
-/// qui relance la lecture. Vrai si la commande est prise.
-pub fn on_appcommand(cmd: u32) -> bool {
-    let c = match cmd {
-        10 => Cmd::Up,                   // APPCOMMAND_VOLUME_UP
-        9 => Cmd::Down,                  // APPCOMMAND_VOLUME_DOWN
-        14 | 46 | 47 => Cmd::NextTrack,  // MEDIA_PLAY_PAUSE, MEDIA_PLAY, MEDIA_PAUSE
-        11 => Cmd::NextOutput,           // MEDIA_NEXTTRACK
-        12 => Cmd::OpenUi,               // MEDIA_PREVIOUSTRACK
-        _ => return false,
-    };
-    // Si le crochet vient déjà de traiter la touche, on ne fait pas l'action une 2e fois.
-    let doublon = now_ms().saturating_sub(LAST_HOOK_MS.load(Ordering::Relaxed)) < 400;
-    if !doublon {
-        send(c);
-    }
-    true
-}
-
-/// Fil du crochet clavier : un fil à lui, prioritaire, qui ne fait que répondre à Windows.
-/// Le fil principal fait tourner la fenêtre WebView2 ; s'il est occupé, un crochet posé dessus
-/// répond trop tard et Windows laisse passer la touche, puis finit par retirer le crochet.
-unsafe fn hook_thread() {
-    use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
-    let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-    let hinst = GetModuleHandleW(None).unwrap_or_default();
-    let install = || SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), hinst, 0).ok();
-    let mut hook = install();
-    // Réinstallé toutes les 5 s : Windows retire sans prévenir un crochet jugé trop lent, et le
-    // dernier crochet posé passe en premier (devant ceux de Synapse, Spotify… posés après Volt).
-    let _ = SetTimer(None, 0, 5_000, None);
-    let mut msg = MSG::default();
-    while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-        if msg.message == WM_TIMER && msg.hwnd.0.is_null() {
-            // Le nouveau d'abord, l'ancien ensuite : aucune touche ne passe entre les deux.
-            let old = hook.take();
-            hook = install();
-            if let Some(h) = old {
-                let _ = UnhookWindowsHookEx(h);
-            }
-            continue;
-        }
-        let _ = TranslateMessage(&msg);
-        DispatchMessageW(&msg);
     }
 }
 
@@ -333,7 +246,7 @@ fn main() {
         std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
     });
     // Toutes les 2 s : volumes mémorisés donnés aux applis qui s'ouvrent (et à toutes au démarrage),
-    // sourdine maintenue, et volumes changés écrits dans config.json.
+    // sourdine maintenue, sortie de chaque piste, et volumes changés écrits dans config.json.
     std::thread::spawn(|| {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -350,6 +263,8 @@ fn main() {
                     audio::set_mute(t, &cfg.tracks, true);
                 }
             }
+            // Applis envoyées sur la sortie de leur piste (celles qui viennent de s'ouvrir aussi).
+            audio::apply_outputs(&cfg.tracks);
             if VOL_DIRTY.swap(false, Ordering::Relaxed) {
                 config::save(&app().cfg.lock().unwrap());
             }
@@ -360,7 +275,7 @@ fn main() {
     unsafe {
         let _ = overlay::create();
         tray::add(overlay::hwnd());
-        std::thread::spawn(|| hook_thread());
+        std::thread::spawn(|| keys::hook_thread());
         for (i, key) in ['1', '2', '3', '4', '5'].iter().enumerate() {
             let _ = RegisterHotKey(overlay::hwnd(), i as i32 + 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, *key as u32);
         }

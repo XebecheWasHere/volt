@@ -123,8 +123,7 @@ unsafe extern "system" fn appcommand_proc(
 ) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::UI::WindowsAndMessaging::WM_APPCOMMAND;
     if msg == WM_APPCOMMAND {
-        let cmd = ((l.0 as usize >> 16) & 0x0FFF) as u32;
-        if crate::on_appcommand(cmd) {
+        if crate::keys::on_appcommand(crate::keys::appcommand_of(l.0)) {
             return windows::Win32::Foundation::LRESULT(1);
         }
     }

@@ -67,7 +67,8 @@ fn snapshot() -> Value {
         .map(|(i, t)| {
             let mut v = json!({
                 "index": i, "id": t.id, "name": t.name, "icon": t.icon, "kind": t.kind(),
-                "desc": desc(t), "volume": audio::get_volume(t, &cfg.tracks), "muted": t.muted
+                "desc": desc(t), "volume": audio::get_volume(t, &cfg.tracks), "muted": t.muted,
+                "output": t.output.clone().unwrap_or_default()
             });
             match t.kind() {
                 "apps" => v["apps"] = json!(t.apps),
@@ -205,6 +206,21 @@ fn post(path: &str, body: &Value) {
             }
             config::save(cfg);
         }
+        "/api/track-output" => {
+            // Sortie propre à une piste : vide = suivre la sortie de Windows.
+            let id = body["id"].as_str().unwrap_or("");
+            if id.is_empty() || audio::list_outputs().iter().any(|d| d.id == id) {
+                let tracks = {
+                    let mut c = a.cfg.lock().unwrap();
+                    if let Some(t) = body["track"].as_u64().and_then(|i| c.tracks.get_mut(i as usize)).filter(|t| !t.master) {
+                        t.output = Some(id.to_string());
+                        config::save(&c);
+                    }
+                    c.tracks.clone()
+                };
+                audio::apply_outputs(&tracks); // tout de suite, sans attendre le passage des 2 s
+            }
+        }
         "/api/output-device" => {
             let mut cfg = a.cfg.lock().unwrap();
             let id = body["id"].as_str().unwrap_or("");
@@ -262,5 +278,25 @@ pub fn handle(is_post: bool, url: &str, body: &[u8]) -> Reply {
             ok(json!({}))
         }
         _ => Reply { code: 404, ..ok(json!({})) },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn description_des_pistes() {
+        let c = config::Config::default();
+        assert_eq!(desc(&c.tracks[0]), "Volume principal de Windows");
+        assert_eq!(desc(&c.tracks[2]), "Spotify, Vlc, Foobar2000");
+        let mut vide = c.tracks[3].clone();
+        vide.apps.clear();
+        assert_eq!(desc(&vide), "Aucune application");
+    }
+
+    #[test]
+    fn page_integree() {
+        assert!(UI.contains("<html") && UI.contains("/api/track-output"));
     }
 }

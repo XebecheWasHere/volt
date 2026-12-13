@@ -18,6 +18,10 @@ pub struct Track {
     /// Dernier volume choisi (pistes d'applis) : réappliqué au démarrage et aux applis qui s'ouvrent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<f32>,
+    /// Sortie audio propre à la piste (identifiant du périphérique). Absent : Volt n'y touche pas ;
+    /// vide : la piste suit la sortie de Windows ; sinon ses applis jouent sur ce périphérique.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -88,6 +92,7 @@ impl Default for Config {
             apps: apps.iter().map(|s| s.to_string()).collect(),
             muted: false,
             volume: None,
+            output: None,
         };
         Config {
             step: 0.02,
@@ -121,11 +126,20 @@ pub fn path() -> PathBuf {
     dir.join("config.json")
 }
 
+fn parse(s: &str) -> Option<Config> {
+    serde_json::from_str(s).ok()
+}
+
 pub fn load() -> Config {
     let p = path();
-    match std::fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str(&s).ok()) {
+    let text = std::fs::read_to_string(&p).ok();
+    match text.as_deref().and_then(parse) {
         Some(c) => c,
         None => {
+            // Fichier présent mais illisible : gardé de côté au lieu d'être écrasé sans trace.
+            if text.is_some() {
+                let _ = std::fs::copy(&p, p.with_file_name("config.json.bak"));
+            }
             let c = Config::default();
             save(&c);
             c
@@ -136,5 +150,61 @@ pub fn load() -> Config {
 pub fn save(c: &Config) {
     if let Ok(s) = serde_json::to_string_pretty(c) {
         let _ = std::fs::write(path(), s);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reglages_par_defaut() {
+        let c = Config::default();
+        assert_eq!(c.tracks.len(), 4);
+        assert_eq!(c.tracks.iter().filter(|t| t.master).count(), 1);
+        assert_eq!(c.tracks.iter().filter(|t| t.others).count(), 1);
+        assert_eq!(c.tracks[0].kind(), "master");
+        assert_eq!(c.tracks[1].kind(), "others");
+        assert_eq!(c.tracks[2].kind(), "apps");
+        assert_eq!(c.outputs.len(), 2);
+        assert!(c.accel && !c.invert && c.theme == "auto");
+    }
+
+    /// Un config.json écrit par une vieille version (sans les champs ajoutés depuis) doit se relire.
+    #[test]
+    fn ancien_fichier_relu() {
+        let old = r#"{"step":0.05,"overlay_ms":1200,
+            "tracks":[{"id":"master","name":"Général","icon":"x","master":true},
+                      {"id":"music","name":"Musique","icon":"x","apps":["spotify.exe"]}],
+            "outputs":[{"label":"Casque"}]}"#;
+        let c = parse(old).expect("ancien fichier");
+        assert_eq!(c.step, 0.05);
+        assert_eq!(c.tracks[1].apps, ["spotify.exe"]);
+        assert!(c.tracks[1].volume.is_none() && c.tracks[1].output.is_none() && !c.tracks[1].muted);
+        assert!(c.accel && c.theme == "auto" && !c.auto_update && !c.overlay_bottom);
+        assert!(c.outputs[0].id.is_empty());
+    }
+
+    #[test]
+    fn aller_retour() {
+        let mut c = Config::default();
+        c.tracks[2].volume = Some(0.4);
+        c.tracks[3].output = Some("{0.0.0.00000000}.{abc}".into());
+        c.tracks[1].output = Some(String::new());
+        let s = serde_json::to_string(&c).unwrap();
+        let d = parse(&s).unwrap();
+        assert_eq!(d.tracks[2].volume, Some(0.4));
+        assert_eq!(d.tracks[3].output.as_deref(), Some("{0.0.0.00000000}.{abc}"));
+        assert_eq!(d.tracks[1].output.as_deref(), Some(""));
+        // Une piste jamais réglée n'écrit pas ces champs.
+        let t0 = serde_json::to_string(&c.tracks[0]).unwrap();
+        assert!(!t0.contains("output") && !t0.contains("volume"));
+    }
+
+    #[test]
+    fn fichier_abime_refuse() {
+        assert!(parse("").is_none());
+        assert!(parse("{\"step\":").is_none());
+        assert!(parse("{}").is_none()); // champs obligatoires manquants
     }
 }

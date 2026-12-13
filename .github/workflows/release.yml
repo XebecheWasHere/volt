@@ -17,6 +17,9 @@ jobs:
       - name: Installer Rust (MSVC, avec WebView2 intégré au .exe)
         run: rustup default stable-x86_64-pc-windows-msvc
 
+      - name: Tests automatiques (une version qui échoue n'est pas publiée)
+        run: cargo test --locked
+
       - name: Compiler
         run: cargo build --release --locked
 

@@ -106,6 +106,7 @@ html,body{height:100%}body{background:var(--card)}
 .row>span{display:grid;line-height:1.25}.row small{color:var(--dim);font-size:11.5px}
 .row select,.row input[type=text]{max-width:58%;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--card2);padding:0 8px;font-size:13px;color:var(--ink)}
 .row input[type=text]:focus{border-color:var(--acc);outline:none}
+.hint{margin:6px 0 0;font-size:11.5px;line-height:1.4;color:var(--dim)}
 .sg{display:inline-flex;padding:3px;border-radius:9px;background:var(--deep);border:1px solid var(--line);flex:none}
 .sg button{border:0;background:none;border-radius:6px;padding:4px 9px;font-size:12px;font-weight:600;color:var(--ink2);min-height:28px}
 .sg button[aria-pressed=true]{background:var(--acc);color:var(--accink)}
@@ -240,6 +241,7 @@ function renderSettings(){
   <div class="tabs" role="tablist">${T.map(([k,ic,l])=>`<button role="tab" data-tab="${k}" aria-selected="${tab==k}">${svg(ic)}${l}</button>`).join("")}</div>`;
  if(tab=="audio"){
   h+=sec("head","Sorties audio",S.outputs.map((o,i)=>row(esc(o.label),`<select data-slot="${i}" aria-label="Périphérique ${esc(o.label)}"><option value="">Choisir…</option>${S.available.map(d=>`<option value="${esc(d.id)}" ${d.id==o.id?"selected":""}>${esc(d.name)}</option>`).join("")}</select>`)).join(""))
+   +sec("spk","Sortie de chaque piste",S.tracks.filter(t=>t.kind!="master").map(t=>row(esc(t.name),`<select data-tout="${t.index}" aria-label="Sortie de la piste ${esc(t.name)}"><option value="">Sortie de Windows</option>${S.available.map(d=>`<option value="${esc(d.id)}" ${d.id==t.output?"selected":""}>${esc(d.name)}</option>`).join("")}${t.output&&!S.available.some(d=>d.id==t.output)?`<option value="${esc(t.output)}" selected disabled>Périphérique débranché</option>`:""}</select>`)).join("")+`<p class="hint">Exemple : Musique sur les haut-parleurs, Discord dans le casque. « Sortie de Windows » suit le casque ou les haut-parleurs choisis au double appui.</p>`)
    +sec("tracks","Noms des pistes",S.tracks.map(t=>row(`Piste ${t.index+1}`,`<input type="text" maxlength="20" value="${esc(t.name)}" data-name="${t.index}" aria-label="Nom de la piste ${t.index+1}">`)).join(""));
  }
  if(tab=="molette"){
@@ -310,6 +312,7 @@ win.addEventListener("input",e=>{
  const i=e.target.dataset.i;if(i==null)return;busy=true;const st=e.target.closest(".strip");st.querySelector(".spct").textContent=e.target.value+" %";st.querySelector(".leds").outerHTML=leds(e.target.value/100);clearTimeout(tm);tm=setTimeout(()=>api("/api/volume",{track:+i,value:e.target.value/100}),40)});
 win.addEventListener("change",async e=>{const t=e.target;
  if(t.dataset.i!=null)busy=false;
+ if(t.dataset.tout!=null){busy=false;await act("/api/track-output",{track:+t.dataset.tout,id:t.value})}
  if(t.dataset.slot!=null){busy=false;await act("/api/output-device",{slot:+t.dataset.slot,id:t.value})}
  if(t.dataset.name!=null){busy=false;await act("/api/track-name",{track:+t.dataset.name,name:t.value})}});
 win.addEventListener("focusin",e=>{if(e.target.tagName=="SELECT"||e.target.dataset.name!=null)busy=true});
