@@ -157,6 +157,14 @@ const VK_MEDIA_PLAY_PAUSE: u32 = 0xB3;
 /// Journal des dernières touches multimédia vues par le crochet (diagnostic, touches_multimedia.log).
 static KEY_LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static KEY_LOG_DIRTY: AtomicBool = AtomicBool::new(false);
+/// Nombre total de touches vues par le crochet (toutes touches, seul le nombre est gardé).
+static KEYS_SEEN: AtomicUsize = AtomicUsize::new(0);
+static HOOK_STATUS: Mutex<String> = Mutex::new(String::new());
+
+fn set_hook_status(s: String) {
+    *HOOK_STATUS.lock().unwrap() = s;
+    KEY_LOG_DIRTY.store(true, Ordering::Relaxed);
+}
 
 unsafe fn log_key(k: &KBDLLHOOKSTRUCT, m: u32, injected: bool) {
     let fg = GetForegroundWindow();
@@ -182,14 +190,24 @@ unsafe fn log_key(k: &KBDLLHOOKSTRUCT, m: u32, injected: bool) {
 }
 
 fn flush_key_log() {
-    if KEY_LOG_DIRTY.swap(false, Ordering::Relaxed) {
-        let text = KEY_LOG.lock().unwrap().join("\r\n");
+    static LAST_SEEN: AtomicUsize = AtomicUsize::new(usize::MAX);
+    let seen = KEYS_SEEN.load(Ordering::Relaxed);
+    let changed = LAST_SEEN.swap(seen, Ordering::Relaxed) != seen;
+    if KEY_LOG_DIRTY.swap(false, Ordering::Relaxed) || changed {
+        let mut text = format!(
+            "Volt {}\r\nCrochet clavier : {}\r\nTouches vues par le crochet depuis le démarrage : {}\r\n\r\n",
+            update::current(),
+            HOOK_STATUS.lock().unwrap(),
+            seen
+        );
+        text.push_str(&KEY_LOG.lock().unwrap().join("\r\n"));
         let _ = std::fs::write(config::path().with_file_name("touches_multimedia.log"), text);
     }
 }
 
 unsafe extern "system" fn kb_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code >= 0 {
+        KEYS_SEEN.fetch_add(1, Ordering::Relaxed);
         let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
         // Les touches « injectées » sont aussi prises : Razer Synapse renvoie parfois les touches
         // multimédia par logiciel, et elles passaient jusqu'au lecteur. Volt n'en injecte jamais.
@@ -343,9 +361,27 @@ fn main() {
         // passer la touche et le bouton multimédia relançait la lecture.
         std::thread::spawn(|| {
             let hinst = GetModuleHandleW(None).unwrap_or_default();
-            let _hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), hinst, 0);
+            let install = || {
+                let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), hinst, 0);
+                set_hook_status(match &h {
+                    Ok(_) => format!("installé (fil {})", windows::Win32::System::Threading::GetCurrentThreadId()),
+                    Err(e) => format!("ÉCHEC de l'installation : {e}"),
+                });
+                h
+            };
+            let mut hook = install();
+            // Windows retire sans prévenir un crochet qui a trop tardé à répondre :
+            // on le réinstalle toutes les 30 s pour qu'il ne reste jamais mort.
+            let _ = SetTimer(None, 0, 30_000, None);
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                if msg.message == WM_TIMER && msg.hwnd.0.is_null() {
+                    if let Ok(h) = hook {
+                        let _ = UnhookWindowsHookEx(h);
+                    }
+                    hook = install();
+                    continue;
+                }
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
