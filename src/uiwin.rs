@@ -8,7 +8,7 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Icon, Window, WindowBuilder};
-use wry::{WebView, WebViewBuilder};
+use wry::{WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
 pub const UI_W: f64 = 532.0;
 pub const UI_H: f64 = 664.0;
@@ -61,6 +61,11 @@ fn build(target: &EventLoopWindowTarget<UiEvent>) -> Result<(Window, WebView), B
 
     let proxy = PROXY.get().ok_or("boucle absente")?.lock().unwrap().clone();
     let webview = WebViewBuilder::new()
+        // Sans HardwareMediaKeyHandling : WebView2 captait le bouton multimédia quand la fenêtre
+        // avait le focus et relançait la lecture (Spotify…) en plus de l'action de Volt.
+        .with_additional_browser_args(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling,MediaSessionService",
+        )
         .with_asynchronous_custom_protocol("volt".into(), |_id, req, responder| {
             // Chaque requête sur son propre fil : la fenêtre ne gèle pas pendant une mise à jour.
             std::thread::spawn(move || {
