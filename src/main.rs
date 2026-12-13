@@ -154,12 +154,6 @@ const VK_MEDIA_NEXT: u32 = 0xB0;
 const VK_MEDIA_PREV: u32 = 0xB1; // triple appui sur le bouton multimédia
 const VK_MEDIA_PLAY_PAUSE: u32 = 0xB3;
 
-/// Journal de diagnostic (touches_multimedia.log) : dernières touches multimédia vues.
-static KEY_LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
-static KEY_LOG_DIRTY: AtomicBool = AtomicBool::new(false);
-/// Nombre total de touches vues par le crochet (toutes touches, seul le nombre est gardé).
-static KEYS_SEEN: AtomicUsize = AtomicUsize::new(0);
-static HOOK_STATUS: Mutex<String> = Mutex::new(String::new());
 /// Moment (ms depuis le démarrage) de la dernière touche multimédia prise par le crochet.
 static LAST_HOOK_MS: AtomicUsize = AtomicUsize::new(0);
 
@@ -168,53 +162,10 @@ fn now_ms() -> usize {
     START.get_or_init(std::time::Instant::now).elapsed().as_millis() as usize + 1000
 }
 
-fn set_hook_status(s: String) {
-    let mut cur = HOOK_STATUS.lock().unwrap();
-    if *cur != s {
-        *cur = s;
-        KEY_LOG_DIRTY.store(true, Ordering::Relaxed);
-    }
-}
-
-fn log_line(line: String) {
-    // try_lock : le crochet clavier ne doit jamais attendre.
-    if let Ok(mut v) = KEY_LOG.try_lock() {
-        v.push(format!("{:>8} ms  {line}", now_ms()));
-        let len = v.len();
-        if len > 60 {
-            v.drain(..len - 60);
-        }
-        KEY_LOG_DIRTY.store(true, Ordering::Relaxed);
-    }
-}
-
-unsafe fn foreground_class() -> String {
-    let mut buf = [0u16; 64];
-    let n = GetClassNameW(GetForegroundWindow(), &mut buf).max(0) as usize;
-    String::from_utf16_lossy(&buf[..n])
-}
-
-/// Écrit le journal s'il a changé (appelé toutes les 2 s, hors du crochet).
-fn flush_key_log() {
-    if KEY_LOG_DIRTY.swap(false, Ordering::Relaxed) {
-        let mut text = format!(
-            "Volt {}\r\nCrochet clavier : {}\r\nTouches vues par le crochet depuis le démarrage : {}\r\n\r\n",
-            update::current(),
-            HOOK_STATUS.lock().unwrap(),
-            KEYS_SEEN.load(Ordering::Relaxed)
-        );
-        text.push_str(&KEY_LOG.lock().unwrap().join("\r\n"));
-        let _ = std::fs::write(config::path().with_file_name("touches_multimedia.log"), text);
-    }
-}
-
 unsafe extern "system" fn kb_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code >= 0 {
-        KEYS_SEEN.fetch_add(1, Ordering::Relaxed);
         let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
-        // Les touches « injectées » sont aussi prises : Razer Synapse renvoie parfois les touches
-        // multimédia par logiciel, et elles passaient jusqu'au lecteur. Volt n'en injecte jamais.
-        let injected = (k.flags.0 & LLKHF_INJECTED.0) != 0;
+        // Les touches « injectées » par un logiciel (Razer Synapse…) sont prises aussi.
         let cmd = match k.vkCode {
             VK_VOLUME_UP => Some(Cmd::Up),
             VK_VOLUME_DOWN => Some(Cmd::Down),
@@ -227,13 +178,6 @@ unsafe extern "system" fn kb_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             let m = w.0 as u32;
             let down = m == WM_KEYDOWN || m == WM_SYSKEYDOWN;
             LAST_HOOK_MS.store(now_ms(), Ordering::Relaxed);
-            log_line(format!(
-                "touche vk=0x{:02X} {} injectee={} premier_plan={}",
-                k.vkCode,
-                if down { "appui" } else { "relache" },
-                injected,
-                foreground_class()
-            ));
             if down {
                 send(c);
             }
@@ -257,7 +201,6 @@ pub fn on_appcommand(cmd: u32) -> bool {
     };
     // Si le crochet vient déjà de traiter la touche, on ne fait pas l'action une 2e fois.
     let doublon = now_ms().saturating_sub(LAST_HOOK_MS.load(Ordering::Relaxed)) < 400;
-    log_line(format!("commande WM_APPCOMMAND {cmd} recue par la fenetre de Volt (doublon={doublon})"));
     if !doublon {
         send(c);
     }
@@ -268,17 +211,10 @@ pub fn on_appcommand(cmd: u32) -> bool {
 /// Le fil principal fait tourner la fenêtre WebView2 ; s'il est occupé, un crochet posé dessus
 /// répond trop tard et Windows laisse passer la touche, puis finit par retirer le crochet.
 unsafe fn hook_thread() {
-    use windows::Win32::System::Threading::{GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
+    use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
     let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     let hinst = GetModuleHandleW(None).unwrap_or_default();
-    let install = || {
-        let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), hinst, 0);
-        set_hook_status(match &h {
-            Ok(_) => format!("installé (fil {})", GetCurrentThreadId()),
-            Err(e) => format!("ÉCHEC de l'installation : {e}"),
-        });
-        h.ok()
-    };
+    let install = || SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), hinst, 0).ok();
     let mut hook = install();
     // Réinstallé toutes les 5 s : Windows retire sans prévenir un crochet jugé trop lent, et le
     // dernier crochet posé passe en premier (devant ceux de Synapse, Spotify… posés après Volt).
@@ -367,6 +303,8 @@ pub fn on_hotkey(id: usize) {
 fn main() {
     let cfg = config::load();
     update::cleanup();
+    // Ancien journal de diagnostic (0.8.4 à 0.8.6) : supprimé.
+    let _ = std::fs::remove_file(config::path().with_file_name("touches_multimedia.log"));
     let after_update = std::env::args().any(|a| a == "--after-update");
     let background = std::env::args().any(|a| a == "--background");
 
@@ -415,7 +353,6 @@ fn main() {
             if VOL_DIRTY.swap(false, Ordering::Relaxed) {
                 config::save(&app().cfg.lock().unwrap());
             }
-            flush_key_log();
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
     });
