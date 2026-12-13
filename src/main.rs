@@ -18,7 +18,7 @@ mod tray;
 mod uiwin;
 mod update;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
 use windows::Win32::Foundation::{BOOL, LPARAM, LRESULT, WPARAM};
@@ -33,10 +33,21 @@ pub struct App {
 }
 
 static APP: OnceLock<App> = OnceLock::new();
+/// Un volume a changé et n'est pas encore écrit dans config.json (écrit toutes les 2 s au plus).
+static VOL_DIRTY: AtomicBool = AtomicBool::new(false);
 static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
 
 pub fn app() -> &'static App {
     APP.get().expect("app")
+}
+
+/// Mémorise le volume d'une piste d'applis (le volume Général, Windows le retient déjà).
+pub fn remember_volume(i: usize, v: f32) {
+    let mut c = app().cfg.lock().unwrap();
+    if let Some(t) = c.tracks.get_mut(i).filter(|t| !t.master) {
+        t.volume = Some(v);
+        VOL_DIRTY.store(true, Ordering::Relaxed);
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -103,6 +114,9 @@ fn worker(rx: std::sync::mpsc::Receiver<Cmd>) {
                     audio::set_mute(&c.tracks[i], &c.tracks, false);
                 }
                 let v = cfg.tracks.get(i).and_then(|t| audio::change_volume(t, &cfg.tracks, d));
+                if let Some(v) = v {
+                    remember_volume(i, v);
+                }
                 show_track(i, v);
             }
             Cmd::NextTrack | Cmd::Select(_) => {
@@ -168,6 +182,12 @@ unsafe extern "system" fn kb_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
 /// Quitte Volt en retirant son icône de la zone de notification.
 pub fn quit() -> ! {
     tray::remove();
+    // Écrit le dernier volume s'il n'a pas encore été enregistré.
+    if VOL_DIRTY.load(Ordering::Relaxed) {
+        if let Ok(c) = app().cfg.try_lock() {
+            config::save(&c);
+        }
+    }
     std::process::exit(0)
 }
 
@@ -254,17 +274,28 @@ fn main() {
         }
         std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
     });
-    // Garde coupées les pistes en sourdine (une appli qui démarre arrive avec le son).
+    // Toutes les 2 s : volumes mémorisés donnés aux applis qui s'ouvrent (et à toutes au démarrage),
+    // sourdine maintenue, et volumes changés écrits dans config.json.
     std::thread::spawn(|| {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
+        let mut seen: Vec<std::collections::BTreeSet<String>> = Vec::new();
         loop {
-            std::thread::sleep(std::time::Duration::from_secs(2));
             let cfg = app().cfg.lock().unwrap().clone();
-            for t in cfg.tracks.iter().filter(|t| t.muted && !t.master) {
-                audio::set_mute(t, &cfg.tracks, true);
+            seen.resize(cfg.tracks.len(), Default::default());
+            for (i, t) in cfg.tracks.iter().enumerate().filter(|(_, t)| !t.master) {
+                if let Some(v) = t.volume {
+                    audio::sync_new(t, &cfg.tracks, v, &mut seen[i]);
+                }
+                if t.muted {
+                    audio::set_mute(t, &cfg.tracks, true);
+                }
             }
+            if VOL_DIRTY.swap(false, Ordering::Relaxed) {
+                config::save(&app().cfg.lock().unwrap());
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
         }
     });
 

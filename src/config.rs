@@ -15,6 +15,9 @@ pub struct Track {
     pub apps: Vec<String>,
     #[serde(default)]
     pub muted: bool,
+    /// Dernier volume choisi (pistes d'applis) : réappliqué au démarrage et aux applis qui s'ouvrent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<f32>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -84,6 +87,7 @@ impl Default for Config {
             others,
             apps: apps.iter().map(|s| s.to_string()).collect(),
             muted: false,
+            volume: None,
         };
         Config {
             step: 0.02,

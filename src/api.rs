@@ -108,7 +108,9 @@ fn post(path: &str, body: &Value) {
             let cfg = a.cfg.lock().unwrap().clone();
             if let (Some(i), Some(v)) = (body["track"].as_u64(), body["value"].as_f64()) {
                 if let Some(t) = cfg.tracks.get(i as usize) {
-                    audio::set_volume(t, &cfg.tracks, v as f32);
+                    if let Some(v) = audio::set_volume(t, &cfg.tracks, v as f32) {
+                        crate::remember_volume(i as usize, v);
+                    }
                 }
             }
         }

@@ -172,7 +172,11 @@ pub fn get_volume(t: &Track, all: &[Track]) -> Option<f32> {
             return master().ok()?.GetMasterVolumeLevelScalar().ok();
         }
         let ss = sessions_for(t, all);
-        ss.first()?.1.GetMasterVolume().ok()
+        // Aucune appli de la piste ne joue : on affiche le volume mémorisé.
+        match ss.first() {
+            Some((_, s)) => s.GetMasterVolume().ok(),
+            None => t.volume,
+        }
     }
 }
 
@@ -183,15 +187,28 @@ pub fn set_volume(t: &Track, all: &[Track], v: f32) -> Option<f32> {
             master().ok()?.SetMasterVolumeLevelScalar(v, std::ptr::null()).ok()?;
             return Some(v);
         }
-        let ss = sessions_for(t, all);
-        if ss.is_empty() {
-            return None;
-        }
-        for (_, s) in &ss {
+        // Même sans appli ouverte, le volume est retenu (main.rs le mémorise) pour plus tard.
+        for (_, s) in &sessions_for(t, all) {
             let _ = s.SetMasterVolume(v, std::ptr::null());
         }
         Some(v)
     }
+}
+
+/// Donne le volume de la piste aux applis qui viennent d'apparaître dans `seen` (pas aux autres :
+/// si tu règles une appli à part dans le mélangeur de Windows, Volt ne revient pas dessus).
+pub fn sync_new(t: &Track, all: &[Track], v: f32, seen: &mut BTreeSet<String>) {
+    let ss = sessions_for(t, all);
+    let now: BTreeSet<String> = ss.iter().map(|(n, _)| n.clone()).collect();
+    for (n, s) in &ss {
+        if !seen.contains(n) {
+            unsafe {
+                let _ = s.SetMasterVolume(v.clamp(0.0, 1.0), std::ptr::null());
+            }
+        }
+    }
+    // Une appli fermée puis rouverte reprendra le volume de la piste.
+    *seen = now;
 }
 
 /// Coupe ou remet le son d'une piste.
@@ -324,7 +341,7 @@ fn dominant_color(path: &str) -> Option<String> {
 }
 
 pub fn change_volume(t: &Track, all: &[Track], delta: f32) -> Option<f32> {
-    let cur = get_volume(t, all)?;
+    let cur = get_volume(t, all).unwrap_or(1.0);
     set_volume(t, all, cur + delta)
 }
 
