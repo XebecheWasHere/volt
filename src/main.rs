@@ -217,6 +217,10 @@ fn show_running() {
 
 /// Raccourcis Ctrl+Alt+1..5 (reçus par la fenêtre de la surimpression).
 pub fn on_hotkey(id: usize) {
+    if id >= 0x100 {
+        keys::on_hotkey_vk((id - 0x100) as u32);
+        return;
+    }
     match id {
         5 => send(Cmd::NextOutput),
         i @ 1..=4 => send(Cmd::Select(i - 1)),
@@ -289,6 +293,12 @@ fn main() {
         std::thread::spawn(|| keys::hook_thread());
         for (i, key) in ['1', '2', '3', '4', '5'].iter().enumerate() {
             let _ = RegisterHotKey(overlay::hwnd(), i as i32 + 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, *key as u32);
+        }
+        // Molette et bouton multimédia aussi en raccourcis globaux (numéro = 0x100 + touche) :
+        // quand la fenêtre de Volt a le focus, le crochet clavier ne voit pas ces touches et
+        // Windows réglait alors le volume général. Un raccourci global passe avant la fenêtre.
+        for vk in keys::VKS {
+            let _ = RegisterHotKey(overlay::hwnd(), 0x100 + vk as i32, Default::default(), vk);
         }
     }
 

@@ -22,6 +22,18 @@ fn key_action(vk: u32) -> Option<Cmd> {
     }
 }
 
+/// Les touches prises par Volt (aussi enregistrées en raccourcis globaux).
+pub const VKS: [u32; 5] = [0xAF, 0xAE, 0xB3, 0xB0, 0xB1];
+
+/// Touche arrivée par raccourci global : le crochet ne l'a donc pas prise (sinon Windows ne
+/// l'aurait pas transmise), pas de risque de double action avec lui.
+pub fn on_hotkey_vk(vk: u32) {
+    if let Some(c) = key_action(vk) {
+        LAST_HOOK_MS.store(now_ms(), Ordering::Relaxed); // évite un doublon par WM_APPCOMMAND
+        send(c);
+    }
+}
+
 /// Commande multimédia de Windows (APPCOMMAND_…) -> action de Volt.
 fn appcommand_action(cmd: u32) -> Option<Cmd> {
     match cmd {
@@ -119,6 +131,7 @@ mod tests {
         assert_eq!(key_action(0xB0), Some(Cmd::NextOutput));
         assert_eq!(key_action(0xB1), Some(Cmd::OpenUi));
         // Les touches ordinaires (A, Entrée, Muet) ne sont jamais prises.
+        assert!(VKS.iter().all(|vk| key_action(*vk).is_some()));
         for vk in [0x41, 0x0D, 0xAD, 0xB2] {
             assert_eq!(key_action(vk), None);
         }
