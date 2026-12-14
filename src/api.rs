@@ -1,6 +1,7 @@
 //! Ce que la fenêtre de réglage demande à Volt (/api/...).
 //! Pas de serveur ni de port : la fenêtre WebView2 passe ses requêtes directement à `handle`
 //! (protocole maison « volt », voir uiwin.rs). Aucun autre programme ne peut les envoyer.
+use crate::Locked;
 use crate::{app, audio, autostart, config, overlay, update};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
@@ -51,7 +52,7 @@ fn app_colors(cfg: &config::Config) -> std::collections::BTreeMap<String, String
         }
     }
     if !learned.is_empty() {
-        let mut c = app().cfg.lock().unwrap();
+        let mut c = app().cfg.locked();
         c.colors.extend(learned);
         config::save(&c);
     }
@@ -59,7 +60,7 @@ fn app_colors(cfg: &config::Config) -> std::collections::BTreeMap<String, String
 }
 
 fn snapshot() -> Value {
-    let cfg = app().cfg.lock().unwrap().clone();
+    let cfg = app().cfg.locked().clone();
     let tracks: Vec<Value> = cfg
         .tracks
         .iter()
@@ -106,7 +107,7 @@ fn post(path: &str, body: &Value) {
     let a = app();
     match path {
         "/api/volume" => {
-            let cfg = a.cfg.lock().unwrap().clone();
+            let cfg = a.cfg.locked().clone();
             if let (Some(i), Some(v)) = (body["track"].as_u64(), body["value"].as_f64()) {
                 if let Some(t) = cfg.tracks.get(i as usize) {
                     if let Some(v) = audio::set_volume(t, &cfg.tracks, v as f32) {
@@ -116,7 +117,7 @@ fn post(path: &str, body: &Value) {
             }
         }
         "/api/settings" => {
-            let mut cfg = a.cfg.lock().unwrap();
+            let mut cfg = a.cfg.locked();
             let mut preview = false;
             if let Some(v) = body["step"].as_f64().filter(|v| (0.5..=20.0).contains(v)) {
                 cfg.step = (v / 100.0) as f32;
@@ -151,7 +152,7 @@ fn post(path: &str, body: &Value) {
             }
         }
         "/api/mute" => {
-            let mut c = a.cfg.lock().unwrap();
+            let mut c = a.cfg.locked();
             if let (Some(i), Some(m)) = (body["track"].as_u64().map(|i| i as usize), body["muted"].as_bool()) {
                 if i < c.tracks.len() {
                     c.tracks[i].muted = m;
@@ -161,7 +162,7 @@ fn post(path: &str, body: &Value) {
             }
         }
         "/api/track-name" => {
-            let mut c = a.cfg.lock().unwrap();
+            let mut c = a.cfg.locked();
             let name: String = body["name"].as_str().unwrap_or("").trim().chars().take(20).collect();
             if let Some(i) = body["track"].as_u64().map(|i| i as usize).filter(|i| *i < c.tracks.len()) {
                 if !name.is_empty() {
@@ -171,17 +172,17 @@ fn post(path: &str, body: &Value) {
             }
         }
         "/api/preview" => {
-            let ms = a.cfg.lock().unwrap().overlay_ms;
+            let ms = a.cfg.locked().overlay_ms;
             overlay::show('\u{E767}', "Volt", "Aperçu de la surimpression", Some(0.5), ms);
         }
         "/api/select" => {
-            let n = a.cfg.lock().unwrap().tracks.len();
+            let n = a.cfg.locked().tracks.len();
             if let Some(i) = body["track"].as_u64().map(|i| i as usize).filter(|i| *i < n) {
                 a.selected.store(i, std::sync::atomic::Ordering::Relaxed);
             }
         }
         "/api/apps" => {
-            let mut guard = a.cfg.lock().unwrap();
+            let mut guard = a.cfg.locked();
             let cfg = &mut *guard;
             let mut learned: Option<(String, String)> = None;
             if let Some(t) = body["track"].as_u64().and_then(|i| cfg.tracks.get_mut(i as usize)) {
@@ -211,7 +212,7 @@ fn post(path: &str, body: &Value) {
             let id = body["id"].as_str().unwrap_or("");
             if id.is_empty() || audio::list_outputs().iter().any(|d| d.id == id) {
                 let tracks = {
-                    let mut c = a.cfg.lock().unwrap();
+                    let mut c = a.cfg.locked();
                     if let Some(t) = body["track"].as_u64().and_then(|i| c.tracks.get_mut(i as usize)).filter(|t| !t.master) {
                         t.output = Some(id.to_string());
                         config::save(&c);
@@ -222,7 +223,7 @@ fn post(path: &str, body: &Value) {
             }
         }
         "/api/output-device" => {
-            let mut cfg = a.cfg.lock().unwrap();
+            let mut cfg = a.cfg.locked();
             let id = body["id"].as_str().unwrap_or("");
             let dev = audio::list_outputs().into_iter().find(|d| d.id == id);
             if let Some(o) = body["slot"].as_u64().and_then(|i| cfg.outputs.get_mut(i as usize)) {
@@ -242,7 +243,7 @@ fn post(path: &str, body: &Value) {
         "/api/output-switch" => {
             let id = body["slot"]
                 .as_u64()
-                .and_then(|i| a.cfg.lock().unwrap().outputs.get(i as usize).map(|o| o.id.clone()))
+                .and_then(|i| a.cfg.locked().outputs.get(i as usize).map(|o| o.id.clone()))
                 .unwrap_or_default();
             if !id.is_empty() {
                 let _ = audio::set_default_output(&id);

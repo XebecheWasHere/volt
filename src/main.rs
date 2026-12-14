@@ -44,7 +44,7 @@ pub fn app() -> &'static App {
 
 /// Mémorise le volume d'une piste d'applis (le volume Général, Windows le retient déjà).
 pub fn remember_volume(i: usize, v: f32) {
-    let mut c = app().cfg.lock().unwrap();
+    let mut c = app().cfg.locked();
     if let Some(t) = c.tracks.get_mut(i).filter(|t| !t.master) {
         t.volume = Some(v);
         VOL_DIRTY.store(true, Ordering::Relaxed);
@@ -61,9 +61,20 @@ pub(crate) enum Cmd {
     OpenUi,
 }
 
+/// Lit un verrou même si un fil a planté en le tenant : les réglages restent utilisables
+/// au lieu de faire tomber tout Volt (ce que faisait `.lock().unwrap()`).
+pub(crate) trait Locked<T> {
+    fn locked(&self) -> std::sync::MutexGuard<'_, T>;
+}
+impl<T> Locked<T> for Mutex<T> {
+    fn locked(&self) -> std::sync::MutexGuard<'_, T> {
+        self.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 pub(crate) fn send(c: Cmd) {
     if let Some(tx) = TX.get() {
-        let _ = tx.lock().unwrap().send(c);
+        let _ = tx.locked().send(c);
     }
 }
 
@@ -79,7 +90,7 @@ fn glyph(id: &str) -> char {
 }
 
 fn show_track(i: usize, v: Option<f32>) {
-    let cfg = app().cfg.lock().unwrap();
+    let cfg = app().cfg.locked();
     if let Some(t) = cfg.tracks.get(i) {
         let sub = if t.muted { "Son coupé" } else if v.is_some() { "Volume" } else { "Aucune appli active" };
         overlay::show(glyph(&t.id), &t.name, sub, v, cfg.overlay_ms);
@@ -94,7 +105,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Cmd>) {
     let mut streak = 0u32;
     for cmd in rx {
         let a = app();
-        let cfg = a.cfg.lock().unwrap().clone();
+        let cfg = a.cfg.locked().clone();
         let n = cfg.tracks.len().max(1);
         match cmd {
             Cmd::Up | Cmd::Down => {
@@ -109,7 +120,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Cmd>) {
                 let d = if up { cfg.step } else { -cfg.step } * mult;
                 // Tourner la molette remet le son d'une piste coupée.
                 if cfg.tracks.get(i).is_some_and(|t| t.muted) {
-                    let mut c = a.cfg.lock().unwrap();
+                    let mut c = a.cfg.locked();
                     c.tracks[i].muted = false;
                     config::save(&c);
                     audio::set_mute(&c.tracks[i], &c.tracks, false);
@@ -240,7 +251,7 @@ fn main() {
     std::thread::spawn(|| loop {
         update::check();
         // Mises à jour automatiques : installe et relance Volt sans ouvrir la fenêtre.
-        if app().cfg.lock().unwrap().auto_update && update::available().is_some() && update::apply(false).is_ok() {
+        if app().cfg.locked().auto_update && update::available().is_some() && update::apply(false).is_ok() {
             quit();
         }
         std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
@@ -253,7 +264,7 @@ fn main() {
         }
         let mut seen: Vec<std::collections::BTreeSet<String>> = Vec::new();
         loop {
-            let cfg = app().cfg.lock().unwrap().clone();
+            let cfg = app().cfg.locked().clone();
             seen.resize(cfg.tracks.len(), Default::default());
             for (i, t) in cfg.tracks.iter().enumerate().filter(|(_, t)| !t.master) {
                 if let Some(v) = t.volume {
@@ -266,7 +277,7 @@ fn main() {
             // Applis envoyées sur la sortie de leur piste (celles qui viennent de s'ouvrir aussi).
             audio::apply_outputs(&cfg.tracks);
             if VOL_DIRTY.swap(false, Ordering::Relaxed) {
-                config::save(&app().cfg.lock().unwrap());
+                config::save(&app().cfg.locked());
             }
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
@@ -282,7 +293,7 @@ fn main() {
     }
 
     if after_update {
-        let ms = app().cfg.lock().unwrap().overlay_ms;
+        let ms = app().cfg.locked().overlay_ms;
         overlay::show('\u{E895}', "Volt mis à jour", &format!("Version {}", update::current()), None, ms + 1500);
     }
     // Boucle de messages du fil principal : fenêtre de réglage, surimpression, raccourcis.

@@ -25,18 +25,19 @@ irm https://raw.githubusercontent.com/XebecheWasHere/volt/main/install.ps1 | iex
 
 Volt est installé dans `%LOCALAPPDATA%\Programs\Volt`, avec des raccourcis sur le Bureau et dans le menu Démarrer, et se lance avec Windows. Les réglages sont dans `config.json`, à côté de `volt.exe`.
 
-Dans la fenêtre, l'icône de réglages ouvre une page avec : les périphériques du casque et des haut-parleurs, le pas de la molette (1, 2 ou 5 %), la durée et la position de la surimpression, le lancement avec Windows et le rappel des raccourcis.
+Dans la fenêtre, l'icône de réglages ouvre une page avec : les périphériques du casque et des haut-parleurs, la sortie de chaque piste (par exemple la musique sur les haut-parleurs et Discord dans le casque), le pas de la molette (1, 2 ou 5 %), la durée et la position de la surimpression, le lancement avec Windows et le rappel des raccourcis.
 
 ## Mises à jour
 
-Volt vérifie les nouvelles versions au démarrage puis toutes les 6 heures. Quand une version est disponible, la fenêtre de réglage affiche un bouton « Mettre à jour » : Volt télécharge la nouvelle version, se remplace et redémarre.
+Volt vérifie les nouvelles versions au démarrage puis toutes les 6 heures. Quand une version est disponible, la fenêtre de réglage affiche un bouton « Mettre à jour » : Volt télécharge la nouvelle version, vérifie son empreinte SHA-256 auprès de GitHub, se remplace et redémarre. Un fichier dont l'empreinte ne correspond pas est refusé.
 
-Pour publier une version : changer `version` dans `Cargo.toml` et pousser sur `main`. GitHub compile `volt.exe` et, si cette version n'a pas encore de release, la crée avec son tag `vX.Y.Z`.
+Pour publier une version : changer `version` dans `Cargo.toml` et pousser sur `main`. GitHub lance les tests, compile `volt.exe` et, si cette version n'a pas encore de release, la crée avec son tag `vX.Y.Z`.
 
 ## Compiler soi-même
 
 ```powershell
-rustup default stable-x86_64-pc-windows-gnu
+rustup default stable-x86_64-pc-windows-msvc
+cargo test
 cargo build --release
 ```
 

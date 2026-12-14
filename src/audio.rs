@@ -1,4 +1,5 @@
 //! Volumes (général et par application) et sorties audio, via les API Windows.
+use crate::Locked;
 use crate::config::Track;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
@@ -89,34 +90,35 @@ static PATHS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 static PIDS: Mutex<BTreeMap<u32, String>> = Mutex::new(BTreeMap::new());
 
 fn process_name(pid: u32) -> Option<String> {
-    if let Some(n) = PIDS.lock().unwrap().get(&pid) {
+    if let Some(n) = PIDS.locked().get(&pid) {
         return Some(n.clone());
     }
     let full = process_path(pid)?;
     let exe = full.rsplit('\\').next().unwrap_or(&full).to_lowercase();
     {
-        let mut pids = PIDS.lock().unwrap();
+        let mut pids = PIDS.locked();
         if pids.len() > 512 {
             pids.clear();
         }
         pids.insert(pid, exe.clone());
     }
-    PATHS.lock().unwrap().insert(exe.clone(), full.clone());
-    let known = NAMES.lock().unwrap().contains_key(&exe);
+    PATHS.locked().insert(exe.clone(), full.clone());
+    let known = NAMES.locked().contains_key(&exe);
     if !known {
         // Retenu même vide, pour ne pas relire le fichier à chaque fois.
         let d = describe(&full).unwrap_or_default();
-        NAMES.lock().unwrap().insert(exe.clone(), d);
+        NAMES.locked().insert(exe.clone(), d);
     }
     Some(exe)
 }
 
 /// Noms affichés connus (applis vues depuis le lancement de Volt).
 pub fn known_names() -> BTreeMap<String, String> {
-    NAMES.lock().unwrap().iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k.clone(), v.clone())).collect()
+    NAMES.locked().iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k.clone(), v.clone())).collect()
 }
 
 /// Une appli qui joue (ou peut jouer) du son sur une des sorties.
+#[derive(Clone)]
 struct Sess {
     name: String,
     pid: u32,
@@ -143,7 +145,28 @@ fn each_session(mut f: impl FnMut(u32, &IAudioSessionControl)) {
     let _ = r;
 }
 
+/// Les sessions, relues au plus une fois toutes les 300 ms par fil : un rafraîchissement de la
+/// fenêtre (volumes, « Autres », applis qui jouent, couleurs) ne parcourt les sorties qu'une fois.
+/// Gardé par fil car les objets COM ne passent pas d'un fil à l'autre.
 fn sessions() -> Vec<Sess> {
+    use std::cell::RefCell;
+    use std::time::{Duration, Instant};
+    thread_local! {
+        static CACHE: RefCell<Option<(Instant, Vec<Sess>)>> = const { RefCell::new(None) };
+    }
+    CACHE.with(|c| {
+        if let Some((t, ss)) = &*c.borrow() {
+            if t.elapsed() < Duration::from_millis(300) {
+                return ss.clone();
+            }
+        }
+        let ss = read_sessions();
+        *c.borrow_mut() = Some((Instant::now(), ss.clone()));
+        ss
+    })
+}
+
+fn read_sessions() -> Vec<Sess> {
     let mut out = Vec::new();
     each_session(|pid, ctl| {
         if let (Some(name), Ok(vol)) = (process_name(pid), ctl.cast::<ISimpleAudioVolume>()) {
@@ -261,12 +284,12 @@ pub fn levels() -> BTreeMap<String, f32> {
 }
 
 pub fn known_path(exe: &str) -> bool {
-    PATHS.lock().unwrap().contains_key(exe)
+    PATHS.locked().contains_key(exe)
 }
 
 /// Couleur dominante de l'icône d'une appli déjà vue, en #rrggbb.
 pub fn icon_color(exe: &str) -> Option<String> {
-    let path = PATHS.lock().unwrap().get(exe).cloned()?;
+    let path = PATHS.locked().get(exe).cloned()?;
     dominant_color(&path)
 }
 
@@ -520,7 +543,7 @@ pub fn apply_outputs(tracks: &[Track]) {
         return;
     }
     let ss = sessions();
-    let mut routed = ROUTED.lock().unwrap();
+    let mut routed = ROUTED.locked();
     // Oublie les processus fermés (leur numéro peut resservir).
     let alive: BTreeSet<u32> = ss.iter().map(|s| s.pid).collect();
     routed.retain(|pid, _| alive.contains(pid));

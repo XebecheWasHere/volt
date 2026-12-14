@@ -1,6 +1,7 @@
 //! Icône de Volt dans la zone de notification (à côté de l'horloge).
 //! Clic : ouvrir Volt. Clic droit : menu (ouvrir, rechercher une mise à jour, quitter).
 //! Les messages arrivent sur la fenêtre de surimpression (overlay.rs), sur le fil principal.
+use crate::Locked;
 use std::sync::atomic::{AtomicU32, Ordering};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
@@ -119,7 +120,7 @@ fn menu(hwnd: HWND) {
 
 /// Vérifie tout de suite sur GitHub ; installe si une version plus récente existe.
 fn check_and_install() {
-    let ms = crate::app().cfg.lock().unwrap().overlay_ms;
+    let ms = crate::app().cfg.locked().overlay_ms;
     crate::overlay::show('\u{E895}', "Recherche d'une mise à jour…", "Sur GitHub", None, ms + 3000);
     crate::update::check();
     match crate::update::available() {

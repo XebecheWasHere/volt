@@ -1,5 +1,6 @@
 //! Mise à jour automatique depuis les « Releases » GitHub du dépôt public.
 //! Utilise curl.exe, fourni avec Windows 10 et 11 : aucune dépendance en plus.
+use crate::Locked;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Mutex;
@@ -10,6 +11,8 @@ pub const REPO: &str = "XebecheWasHere/volt";
 pub struct Latest {
     pub version: String,
     pub url: String,
+    /// Empreinte SHA-256 du .exe, donnée par GitHub (champ « digest » de la release), en hexadécimal.
+    pub sha256: Option<String>,
 }
 
 static LATEST: Mutex<Option<Latest>> = Mutex::new(None);
@@ -45,18 +48,16 @@ pub fn check() {
     }
     let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else { return };
     let Some(tag) = v["tag_name"].as_str() else { return };
-    let asset = v["assets"]
-        .as_array()
-        .and_then(|a| a.iter().find(|x| x["name"] == "volt.exe"))
-        .and_then(|x| x["browser_download_url"].as_str());
-    if let Some(url) = asset {
-        *LATEST.lock().unwrap() = Some(Latest { version: tag.trim_start_matches('v').to_string(), url: url.to_string() });
+    let Some(asset) = v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"] == "volt.exe")) else { return };
+    if let Some(url) = asset["browser_download_url"].as_str() {
+        let sha256 = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(|h| h.to_lowercase());
+        *LATEST.locked() = Some(Latest { version: tag.trim_start_matches('v').to_string(), url: url.to_string(), sha256 });
     }
 }
 
 /// La version disponible, si elle est plus récente que celle qui tourne.
 pub fn available() -> Option<Latest> {
-    LATEST.lock().unwrap().clone().filter(|l| parse(&l.version) > parse(current()))
+    LATEST.locked().clone().filter(|l| parse(&l.version) > parse(current()))
 }
 
 fn paths() -> Option<(PathBuf, PathBuf, PathBuf)> {
@@ -74,7 +75,8 @@ pub fn cleanup() {
 }
 
 /// Télécharge la nouvelle version, remplace le .exe et lance la nouvelle version.
-/// L'appelant doit ensuite quitter : la nouvelle version attend que le port se libère.
+/// Le fichier n'est installé que si son empreinte SHA-256 est celle annoncée par GitHub.
+/// L'appelant doit ensuite quitter : la nouvelle version attend que l'ancienne se ferme.
 /// `open_ui` : la nouvelle version ouvre sa fenêtre (mise à jour lancée depuis la fenêtre).
 pub fn apply(open_ui: bool) -> Result<String, String> {
     let l = available().ok_or("Volt est déjà à jour.")?;
@@ -88,7 +90,11 @@ pub fn apply(open_ui: bool) -> Result<String, String> {
     let bytes = std::fs::read(&new).unwrap_or_default();
     if !st.success() || bytes.len() < 100_000 || !bytes.starts_with(b"MZ") {
         let _ = std::fs::remove_file(&new);
-        return Err("Téléchargement impossible.".into());
+        return Err("Téléchargement impossible. Vérifie la connexion, puis réessaie.".into());
+    }
+    if !digest_ok(&bytes, l.sha256.as_deref()) {
+        let _ = std::fs::remove_file(&new);
+        return Err("Fichier refusé : il ne correspond pas à la version publiée. Réessaie plus tard.".into());
     }
     let _ = std::fs::remove_file(&old);
     // Windows permet de renommer un .exe en cours d'exécution, pas de le supprimer.
@@ -104,4 +110,44 @@ pub fn apply(open_ui: bool) -> Result<String, String> {
     }
     c.spawn().map_err(|_| "Impossible de relancer Volt.".to_string())?;
     Ok(l.version)
+}
+
+/// Empreinte SHA-256, calculée par Windows (bcrypt.dll) : aucune dépendance en plus.
+fn sha256_hex(data: &[u8]) -> Option<String> {
+    use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
+    let mut out = [0u8; 32];
+    let st = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut out) };
+    st.is_ok().then(|| out.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Le fichier est accepté seulement si GitHub a donné une empreinte et qu'elle correspond.
+fn digest_ok(data: &[u8], expected: Option<&str>) -> bool {
+    match (expected, sha256_hex(data)) {
+        (Some(e), Some(got)) => e.eq_ignore_ascii_case(&got),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn comparaison_des_versions() {
+        assert!(parse("v0.10.0") > parse("0.9.1"));
+        assert!(parse("0.9.1") > parse("0.9.0"));
+        assert_eq!(parse("v1.2.3"), vec![1, 2, 3]);
+    }
+
+    // bcrypt.dll n'existe que sous Windows : ce test tourne dans la compilation GitHub.
+    #[cfg(windows)]
+    #[test]
+    fn empreinte_verifiee() {
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(sha256_hex(b"abc").as_deref(), Some(abc));
+        assert!(digest_ok(b"abc", Some(abc)));
+        assert!(digest_ok(b"abc", Some(&abc.to_uppercase())));
+        assert!(!digest_ok(b"abd", Some(abc))); // fichier modifié
+        assert!(!digest_ok(b"abc", None)); // pas d'empreinte publiée : refusé
+    }
 }

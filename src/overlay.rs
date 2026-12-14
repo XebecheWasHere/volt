@@ -1,4 +1,5 @@
 //! Petite fenêtre en surimpression (icône, titre, barre de volume), toujours au premier plan.
+use crate::Locked;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::sync::Mutex;
 use windows::core::{w, Result, PCWSTR};
@@ -37,7 +38,7 @@ pub fn hwnd() -> HWND {
 
 /// Appelable depuis n'importe quel fil d'exécution.
 pub fn show(glyph: char, title: &str, sub: &str, value: Option<f32>, ms: u32) {
-    *CONTENT.lock().unwrap() = Some(Content { glyph, title: title.into(), sub: sub.into(), value });
+    *CONTENT.locked() = Some(Content { glyph, title: title.into(), sub: sub.into(), value });
     DURATION.store(ms, Ordering::Relaxed);
     let h = HWND_RAW.load(Ordering::Relaxed);
     if h != 0 {
@@ -99,7 +100,7 @@ unsafe fn paint(hwnd: HWND) {
     let _ = DeleteObject(bg);
     SetBkMode(hdc, TRANSPARENT);
 
-    if let Some(c) = CONTENT.lock().unwrap().as_ref() {
+    if let Some(c) = CONTENT.locked().as_ref() {
         round_rect(hdc, (1, 1, W - 1, H - 1), 26, 0x1B1726, Some(0x2F2842));
         round_rect(hdc, (16, 18, 80, 82), 18, 0x2C2445, None);
 

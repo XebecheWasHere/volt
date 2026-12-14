@@ -2,6 +2,7 @@
 //! qui affiche la page locale avec le moteur d'Edge intégré à Windows (WebView2).
 //! La page est servie par Volt lui-même (protocole maison « volt » : http://volt.localhost/),
 //! sans serveur ni port réseau. Les appels /api/... de la page arrivent dans api::handle.
+use crate::Locked;
 use std::sync::{Mutex, OnceLock};
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event::{Event, WindowEvent};
@@ -25,7 +26,7 @@ static PROXY: OnceLock<Mutex<EventLoopProxy<UiEvent>>> = OnceLock::new();
 
 /// Envoie un ordre à la fenêtre ; faux si la boucle de la fenêtre ne tourne pas.
 pub fn send(e: UiEvent) -> bool {
-    PROXY.get().map(|p| p.lock().unwrap().send_event(e).is_ok()).unwrap_or(false)
+    PROXY.get().map(|p| p.locked().send_event(e).is_ok()).unwrap_or(false)
 }
 
 fn build(target: &EventLoopWindowTarget<UiEvent>) -> Result<(Window, WebView), Box<dyn std::error::Error>> {
@@ -66,7 +67,7 @@ fn build(target: &EventLoopWindowTarget<UiEvent>) -> Result<(Window, WebView), B
         let _ = SetWindowSubclass(HWND(window.hwnd() as *mut _), Some(appcommand_proc), 1, 0);
     }
 
-    let proxy = PROXY.get().ok_or("boucle absente")?.lock().unwrap().clone();
+    let proxy = PROXY.get().ok_or("boucle absente")?.locked().clone();
     let webview = WebViewBuilder::new()
         // Les trois premiers sont les réglages par défaut de wry ; HardwareMediaKeyHandling coupé
         // pour que le moteur de la page ne s'occupe jamais lui-même des touches multimédia.
