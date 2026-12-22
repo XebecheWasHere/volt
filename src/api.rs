@@ -6,7 +6,17 @@ use crate::{app, audio, autostart, config, overlay, update};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 
-pub const UI: &str = include_str!("../ui.html");
+/// La page de la fenêtre, en trois fichiers intégrés au .exe.
+pub const UI: &str = include_str!("../ui/index.html");
+const UI_CSS: &str = include_str!("../ui/ui.css");
+const UI_JS: &str = include_str!("../ui/ui.js");
+
+/// Règles de sécurité de la page (en-tête Content-Security-Policy) : seuls les fichiers de Volt
+/// peuvent s'exécuter ou être chargés. Une donnée piégée (nom d'appli, de périphérique) injectée
+/// dans la page ne pourrait donc lancer aucun script. Les attributs style="" restent permis :
+/// les tranches s'en servent pour leurs couleurs, et ils ne peuvent pas lancer de code.
+pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; \
+img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// Réponse à la page : code HTTP, type, contenu, et « quitter Volt juste après ».
 pub struct Reply {
@@ -14,6 +24,10 @@ pub struct Reply {
     pub ctype: &'static str,
     pub body: Vec<u8>,
     pub quit_after: bool,
+}
+
+fn file(ctype: &'static str, text: &str) -> Reply {
+    Reply { code: 200, ctype, body: text.as_bytes().to_vec(), quit_after: false }
 }
 
 fn ok(v: Value) -> Reply {
@@ -259,9 +273,11 @@ pub fn handle(is_post: bool, url: &str, body: &[u8]) -> Reply {
     if url == "/" || url.is_empty() {
         // Chaque ouverture de la fenêtre relance une vérification des mises à jour.
         std::thread::spawn(update::check);
-        return Reply { code: 200, ctype: "text/html; charset=utf-8", body: UI.as_bytes().to_vec(), quit_after: false };
+        return file("text/html; charset=utf-8", UI);
     }
     match (is_post, url) {
+        (false, "/ui.css") => file("text/css; charset=utf-8", UI_CSS),
+        (false, "/ui.js") => file("text/javascript; charset=utf-8", UI_JS),
         (false, "/api/levels") => ok(json!(audio::levels())),
         (false, "/api/state") => ok(snapshot()),
         (true, "/api/check") => {
@@ -298,6 +314,10 @@ mod tests {
 
     #[test]
     fn page_integree() {
-        assert!(UI.contains("<html") && UI.contains("/api/track-output"));
+        assert!(UI.contains("<html") && UI.contains("/ui.js") && UI.contains("/ui.css"));
+        assert!(UI_JS.contains("/api/track-output"));
+        // Aucun script ni style écrit dans la page : la règle CSP les bloquerait.
+        assert!(!UI.contains("<script>") && !UI.contains("<style") && !UI.contains(" onclick="));
+        assert_eq!(handle(false, "/ui.js", b"").ctype, "text/javascript; charset=utf-8");
     }
 }

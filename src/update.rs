@@ -25,9 +25,16 @@ fn parse(v: &str) -> Vec<u64> {
     v.trim_start_matches('v').split('.').map(|x| x.parse().unwrap_or(0)).collect()
 }
 
+/// Adresse attendue du .exe d'une release : rien d'autre n'est téléchargé.
+fn release_url_ok(url: &str) -> bool {
+    url.strip_prefix(&format!("https://github.com/{REPO}/releases/download/"))
+        .is_some_and(|rest| rest.ends_with("/volt.exe") && !rest.contains(".."))
+}
+
+/// curl.exe de Windows, en HTTPS seulement (redirections comprises).
 fn curl() -> Command {
-    #[allow(unused_mut)]
     let mut c = Command::new("curl.exe");
+    c.args(["--proto", "=https", "--proto-redir", "=https"]);
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -49,7 +56,7 @@ pub fn check() {
     let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else { return };
     let Some(tag) = v["tag_name"].as_str() else { return };
     let Some(asset) = v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"] == "volt.exe")) else { return };
-    if let Some(url) = asset["browser_download_url"].as_str() {
+    if let Some(url) = asset["browser_download_url"].as_str().filter(|u| release_url_ok(u)) {
         let sha256 = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(|h| h.to_lowercase());
         *LATEST.locked() = Some(Latest { version: tag.trim_start_matches('v').to_string(), url: url.to_string(), sha256 });
     }
@@ -137,6 +144,15 @@ mod tests {
         assert!(parse("v0.10.0") > parse("0.9.1"));
         assert!(parse("0.9.1") > parse("0.9.0"));
         assert_eq!(parse("v1.2.3"), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn adresse_de_telechargement() {
+        assert!(release_url_ok("https://github.com/XebecheWasHere/volt/releases/download/v1.0.0/volt.exe"));
+        assert!(!release_url_ok("http://github.com/XebecheWasHere/volt/releases/download/v1.0.0/volt.exe"));
+        assert!(!release_url_ok("https://github.com/autre/volt/releases/download/v1.0.0/volt.exe"));
+        assert!(!release_url_ok("https://github.com/XebecheWasHere/volt/releases/download/v1/../../x/volt.exe"));
+        assert!(!release_url_ok("https://exemple.com/volt.exe"));
     }
 
     // bcrypt.dll n'existe que sous Windows : ce test tourne dans la compilation GitHub.

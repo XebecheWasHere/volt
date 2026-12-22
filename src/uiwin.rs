@@ -29,6 +29,13 @@ pub fn send(e: UiEvent) -> bool {
     PROXY.get().map(|p| p.locked().send_event(e).is_ok()).unwrap_or(false)
 }
 
+const HOME: &str = "http://volt.localhost/";
+
+/// Adresse de la page de Volt (et de ses fichiers), la seule que la fenêtre peut ouvrir.
+fn is_home(url: &str) -> bool {
+    url.strip_prefix(HOME).is_some()
+}
+
 fn build(target: &EventLoopWindowTarget<UiEvent>) -> Result<(Window, WebView), Box<dyn std::error::Error>> {
     let window = WindowBuilder::new()
         .with_title("Volt")
@@ -87,6 +94,8 @@ fn build(target: &EventLoopWindowTarget<UiEvent>) -> Result<(Window, WebView), B
                     .status(r.code)
                     .header("Content-Type", r.ctype)
                     .header("Cache-Control", "no-store")
+                    .header("Content-Security-Policy", crate::api::CSP)
+                    .header("X-Content-Type-Options", "nosniff")
                     .body(r.body)
                     .unwrap();
                 responder.respond(resp);
@@ -97,7 +106,12 @@ fn build(target: &EventLoopWindowTarget<UiEvent>) -> Result<(Window, WebView), B
                 }
             });
         })
-        .with_url("http://volt.localhost/")
+        .with_url(HOME)
+        // La fenêtre n'affiche que la page de Volt : pas d'autre site, pas de nouvelle fenêtre,
+        // pas de téléchargement. Les requêtes /api/ ne peuvent donc venir que de cette page.
+        .with_navigation_handler(|url| is_home(&url))
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+        .with_download_started_handler(|_, _| false)
         .with_background_color((27, 23, 38, 255))
         .with_ipc_handler(move |req| {
             let e = match req.body().as_str() {
@@ -184,4 +198,18 @@ pub fn run(open_now: bool) -> ! {
             _ => {}
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seule_la_page_de_volt() {
+        assert!(is_home("http://volt.localhost/"));
+        assert!(is_home("http://volt.localhost/ui.js"));
+        assert!(!is_home("http://volt.localhost.evil.com/"));
+        assert!(!is_home("https://example.com/"));
+        assert!(!is_home("file:///C:/Windows/"));
+    }
 }

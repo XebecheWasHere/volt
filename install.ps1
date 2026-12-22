@@ -5,11 +5,20 @@ $dir = Join-Path $env:LOCALAPPDATA 'Programs\Volt'
 $exe = Join-Path $dir 'volt.exe'
 New-Item -ItemType Directory -Force $dir | Out-Null
 
+Write-Host 'Téléchargement de la dernière version de Volt...'
+$rel = Invoke-RestMethod -UseBasicParsing -Headers @{ 'User-Agent' = 'volt' } 'https://api.github.com/repos/XebecheWasHere/volt/releases/latest'
+$asset = $rel.assets | Where-Object { $_.name -eq 'volt.exe' } | Select-Object -First 1
+if (-not $asset -or -not $asset.digest) { throw 'Version publiée introuvable ou sans empreinte SHA-256 : installation annulée.' }
+$new = Join-Path $dir 'volt.new.exe'
+Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $new
+# Le fichier n'est installé que si son empreinte est celle que GitHub annonce pour la release.
+$attendu = ($asset.digest -replace '^sha256:', '').ToLower()
+$obtenu = (Get-FileHash -Algorithm SHA256 $new).Hash.ToLower()
+if ($obtenu -ne $attendu) { Remove-Item $new; throw 'Fichier téléchargé refusé : son empreinte ne correspond pas à la version publiée.' }
+
 Get-Process volt -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 500
-
-Write-Host 'Téléchargement de la dernière version de Volt...'
-Invoke-WebRequest -UseBasicParsing 'https://github.com/XebecheWasHere/volt/releases/latest/download/volt.exe' -OutFile $exe
+Move-Item -Force $new $exe
 
 $sh = New-Object -ComObject WScript.Shell
 $liens = @(
