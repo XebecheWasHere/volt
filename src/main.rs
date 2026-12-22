@@ -110,63 +110,69 @@ fn worker(rx: std::sync::mpsc::Receiver<Cmd>) {
     let mut last_step: Option<std::time::Instant> = None;
     let mut streak = 0u32;
     for cmd in rx {
-        let a = app();
-        let cfg = a.cfg.locked().clone();
-        let n = cfg.tracks.len().max(1);
-        match cmd {
-            Cmd::Up | Cmd::Down => {
-                let i = a.selected.load(Ordering::Relaxed).min(n - 1);
-                // Accélération : des crans rapprochés font des pas plus grands.
-                let now = std::time::Instant::now();
-                let fast = last_step.map(|t| now.duration_since(t).as_millis() < 70).unwrap_or(false);
-                streak = if fast { streak + 1 } else { 0 };
-                last_step = Some(now);
-                let mult = if cfg.accel && streak >= 2 { 3.0 } else { 1.0 };
-                let up = matches!(cmd, Cmd::Up) != cfg.invert;
-                let d = if up { cfg.step } else { -cfg.step } * mult;
-                // Tourner la molette remet le son d'une piste coupée.
-                if cfg.tracks.get(i).is_some_and(|t| t.muted) {
-                    let mut c = a.cfg.locked();
-                    c.tracks[i].muted = false;
-                    config::save(&c);
-                    audio::set_mute(&c.tracks[i], &c.tracks, false);
-                }
-                let v = cfg.tracks.get(i).and_then(|t| audio::change_volume(t, &cfg.tracks, d));
-                if let Some(v) = v {
-                    remember_volume(i, v);
-                }
-                show_track(i, v);
+        // Une erreur imprévue sur une touche ne doit pas couper la molette pour la suite.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_cmd(cmd, &mut last_step, &mut streak)));
+    }
+}
+
+/// Exécute une commande du clavier (`last_step` et `streak` servent à l'accélération de la molette).
+fn run_cmd(cmd: Cmd, last_step: &mut Option<std::time::Instant>, streak: &mut u32) {
+    let a = app();
+    let cfg = a.cfg.locked().clone();
+    let n = cfg.tracks.len().max(1);
+    match cmd {
+        Cmd::Up | Cmd::Down => {
+            let i = a.selected.load(Ordering::Relaxed).min(n - 1);
+            // Accélération : des crans rapprochés font des pas plus grands.
+            let now = std::time::Instant::now();
+            let fast = last_step.map(|t| now.duration_since(t).as_millis() < 70).unwrap_or(false);
+            *streak = if fast { *streak + 1 } else { 0 };
+            *last_step = Some(now);
+            let mult = if cfg.accel && *streak >= 2 { 3.0 } else { 1.0 };
+            let up = matches!(cmd, Cmd::Up) != cfg.invert;
+            let d = if up { cfg.step } else { -cfg.step } * mult;
+            // Tourner la molette remet le son d'une piste coupée.
+            if cfg.tracks.get(i).is_some_and(|t| t.muted) {
+                let mut c = a.cfg.locked();
+                c.tracks[i].muted = false;
+                config::save(&c);
+                audio::set_mute(&c.tracks[i], &c.tracks, false);
             }
-            Cmd::NextTrack | Cmd::Select(_) => {
-                let i = match cmd {
-                    Cmd::Select(i) => i.min(n - 1),
-                    _ => (a.selected.load(Ordering::Relaxed) + 1) % n,
-                };
-                a.selected.store(i, Ordering::Relaxed);
-                let v = cfg.tracks.get(i).and_then(|t| audio::get_volume(t, &cfg.tracks));
-                show_track(i, v);
+            let v = cfg.tracks.get(i).and_then(|t| audio::change_volume(t, &cfg.tracks, d));
+            if let Some(v) = v {
+                remember_volume(i, v);
             }
-            Cmd::OpenUi => open_ui(),
-            Cmd::NextOutput => {
-                let outs: Vec<_> = cfg.outputs.iter().filter(|o| !o.id.is_empty()).collect();
-                if outs.is_empty() {
-                    overlay::show(
-                        '\u{E7F6}',
-                        "Sortie non configurée",
-                        "À régler dans la fenêtre de réglage",
-                        None,
-                        cfg.overlay_ms,
-                    );
-                    continue;
-                }
-                let cur = audio::default_output_id();
-                let idx = outs.iter().position(|o| o.id == cur).map(|p| p + 1).unwrap_or(0) % outs.len();
-                let target = outs[idx];
-                let ok = audio::set_default_output(&target.id).is_ok();
-                let g = if target.label.to_lowercase().contains("casque") { '\u{E7F6}' } else { '\u{E7F5}' };
-                let sub = if ok { "Sortie audio" } else { "Échec du changement de sortie" };
-                overlay::show(g, &target.label, sub, None, cfg.overlay_ms);
+            show_track(i, v);
+        }
+        Cmd::NextTrack | Cmd::Select(_) => {
+            let i = match cmd {
+                Cmd::Select(i) => i.min(n - 1),
+                _ => (a.selected.load(Ordering::Relaxed) + 1) % n,
+            };
+            a.selected.store(i, Ordering::Relaxed);
+            let v = cfg.tracks.get(i).and_then(|t| audio::get_volume(t, &cfg.tracks));
+            show_track(i, v);
+        }
+        Cmd::OpenUi => open_ui(),
+        Cmd::NextOutput => {
+            let outs: Vec<_> = cfg.outputs.iter().filter(|o| !o.id.is_empty()).collect();
+            if outs.is_empty() {
+                overlay::show(
+                    '\u{E7F6}',
+                    "Sortie non configurée",
+                    "À régler dans la fenêtre de réglage",
+                    None,
+                    cfg.overlay_ms,
+                );
+                return;
             }
+            let cur = audio::default_output_id();
+            let idx = outs.iter().position(|o| o.id == cur).map(|p| p + 1).unwrap_or(0) % outs.len();
+            let target = outs[idx];
+            let ok = audio::set_default_output(&target.id).is_ok();
+            let g = if target.label.to_lowercase().contains("casque") { '\u{E7F6}' } else { '\u{E7F5}' };
+            let sub = if ok { "Sortie audio" } else { "Échec du changement de sortie" };
+            overlay::show(g, &target.label, sub, None, cfg.overlay_ms);
         }
     }
 }
@@ -176,9 +182,7 @@ pub fn quit() -> ! {
     tray::remove();
     // Écrit le dernier volume s'il n'a pas encore été enregistré.
     if VOL_DIRTY.load(Ordering::Relaxed) {
-        if let Ok(c) = app().cfg.try_lock() {
-            config::save(&c);
-        }
+        config::save(&app().cfg.locked());
     }
     std::process::exit(0)
 }
@@ -268,7 +272,8 @@ fn main() {
     std::thread::spawn(|| loop {
         update::check();
         // Mises à jour automatiques : installe et relance Volt sans ouvrir la fenêtre.
-        if app().cfg.locked().auto_update && update::available().is_some() && update::apply(false).is_ok() {
+        let auto = app().cfg.locked().auto_update;
+        if auto && update::available().is_some() && update::apply(false).is_ok() {
             quit();
         }
         std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
@@ -281,21 +286,24 @@ fn main() {
         }
         let mut seen: Vec<std::collections::BTreeSet<String>> = Vec::new();
         loop {
-            let cfg = app().cfg.locked().clone();
-            seen.resize(cfg.tracks.len(), Default::default());
-            for (i, t) in cfg.tracks.iter().enumerate().filter(|(_, t)| !t.master) {
-                if let Some(v) = t.volume {
-                    audio::sync_new(t, &cfg.tracks, v, &mut seen[i]);
+            // Une erreur imprévue ne doit pas arrêter ce relevé pour toute la session.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let cfg = app().cfg.locked().clone();
+                seen.resize(cfg.tracks.len(), Default::default());
+                for (i, t) in cfg.tracks.iter().enumerate().filter(|(_, t)| !t.master) {
+                    if let Some(v) = t.volume {
+                        audio::sync_new(t, &cfg.tracks, v, &mut seen[i]);
+                    }
+                    if t.muted {
+                        audio::set_mute(t, &cfg.tracks, true);
+                    }
                 }
-                if t.muted {
-                    audio::set_mute(t, &cfg.tracks, true);
+                // Applis envoyées sur la sortie de leur piste (celles qui viennent de s'ouvrir aussi).
+                audio::apply_outputs(&cfg.tracks);
+                if VOL_DIRTY.swap(false, Ordering::Relaxed) {
+                    config::save(&app().cfg.locked());
                 }
-            }
-            // Applis envoyées sur la sortie de leur piste (celles qui viennent de s'ouvrir aussi).
-            audio::apply_outputs(&cfg.tracks);
-            if VOL_DIRTY.swap(false, Ordering::Relaxed) {
-                config::save(&app().cfg.locked());
-            }
+            }));
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
     });

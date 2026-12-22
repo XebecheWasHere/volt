@@ -148,9 +148,19 @@ pub fn load() -> Config {
 }
 
 pub fn save(c: &Config) {
-    if let Ok(s) = serde_json::to_string_pretty(c) {
-        let _ = std::fs::write(path(), s);
-    }
+    let _ = save_to(&path(), c);
+}
+
+/// Écrit d'abord un fichier à côté, puis le met à la place de l'ancien : une coupure de courant
+/// ou un plantage pendant l'écriture laisse l'ancien config.json intact au lieu d'un fichier à moitié écrit.
+fn save_to(p: &std::path::Path, c: &Config) -> std::io::Result<()> {
+    let s = serde_json::to_string_pretty(c)?;
+    let tmp = p.with_file_name("config.json.tmp");
+    let mut f = std::fs::File::create(&tmp)?;
+    std::io::Write::write_all(&mut f, s.as_bytes())?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, p)
 }
 
 #[cfg(test)]
@@ -199,6 +209,21 @@ mod tests {
         // Une piste jamais réglée n'écrit pas ces champs.
         let t0 = serde_json::to_string(&c.tracks[0]).unwrap();
         assert!(!t0.contains("output") && !t0.contains("volume"));
+    }
+
+    #[test]
+    fn ecriture_complete_ou_rien() {
+        let dir = std::env::temp_dir().join(format!("volt-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("config.json");
+        let mut c = Config::default();
+        save_to(&p, &c).unwrap();
+        c.step = 0.05;
+        save_to(&p, &c).unwrap(); // remplace le fichier existant
+        let relu = parse(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        assert_eq!(relu.step, 0.05);
+        assert!(!dir.join("config.json.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
