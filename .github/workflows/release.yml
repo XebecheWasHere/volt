@@ -28,8 +28,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Installer Rust (MSVC, avec WebView2 intégré au .exe)
-        run: rustup default stable-x86_64-pc-windows-msvc
+      - name: Installer Rust (version de rust-toolchain.toml, MSVC, avec WebView2 intégré au .exe)
+        run: |
+          rustup toolchain install
+          rustc --version
 
       - name: Vérifier la syntaxe de install.ps1
         shell: pwsh

@@ -342,7 +342,7 @@ fn dominant_color(path: &str) -> Option<String> {
         }
         // Teinte la plus présente parmi les pixels opaques et colorés.
         let mut buckets = [(0f64, 0f64, 0f64, 0f64); 12];
-        for c in px.chunks_exact(4) {
+        for c in px.as_chunks::<4>().0 {
             let (b, g, r, a) = (c[0] as f64, c[1] as f64, c[2] as f64, c[3]);
             if a < 200 {
                 continue;

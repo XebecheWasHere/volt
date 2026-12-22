@@ -1,0 +1,5 @@
+# Version de Rust fixée : un nouveau Rust ajoute parfois des règles clippy qui bloqueraient
+# la publication sans que le code ait changé. Pour monter de version : changer ici, puis cargo clippy.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
