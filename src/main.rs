@@ -10,12 +10,12 @@
 #![windows_subsystem = "windows"]
 #![allow(non_snake_case)]
 
+mod api;
 mod audio;
 mod autostart;
 mod config;
 mod keys;
 mod overlay;
-mod api;
 mod tray;
 mod uiwin;
 mod update;
@@ -92,7 +92,13 @@ fn glyph(id: &str) -> char {
 fn show_track(i: usize, v: Option<f32>) {
     let cfg = app().cfg.locked();
     if let Some(t) = cfg.tracks.get(i) {
-        let sub = if t.muted { "Son coupé" } else if v.is_some() { "Volume" } else { "Aucune appli active" };
+        let sub = if t.muted {
+            "Son coupé"
+        } else if v.is_some() {
+            "Volume"
+        } else {
+            "Aucune appli active"
+        };
         overlay::show(glyph(&t.id), &t.name, sub, v, cfg.overlay_ms);
     }
 }
@@ -144,7 +150,13 @@ fn worker(rx: std::sync::mpsc::Receiver<Cmd>) {
             Cmd::NextOutput => {
                 let outs: Vec<_> = cfg.outputs.iter().filter(|o| !o.id.is_empty()).collect();
                 if outs.is_empty() {
-                    overlay::show('\u{E7F6}', "Sortie non configurée", "À régler dans la fenêtre de réglage", None, cfg.overlay_ms);
+                    overlay::show(
+                        '\u{E7F6}',
+                        "Sortie non configurée",
+                        "À régler dans la fenêtre de réglage",
+                        None,
+                        cfg.overlay_ms,
+                    );
                     continue;
                 }
                 let cur = audio::default_output_id();
@@ -193,7 +205,8 @@ fn single_instance(wait: bool) -> bool {
         unsafe {
             if let Ok(h) = CreateMutexW(None, BOOL::from(true), w!("Local\\VoltAudioController")) {
                 if GetLastError() != ERROR_ALREADY_EXISTS {
-                    std::mem::forget(h); // garder le verrou pour toute la vie du programme
+                    // Le handle n'est jamais fermé : le verrou reste pris toute la vie du programme.
+                    let _ = h;
                     return true;
                 }
                 let _ = windows::Win32::Foundation::CloseHandle(h);

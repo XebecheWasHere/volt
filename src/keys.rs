@@ -2,6 +2,7 @@
 //! Deux chemins amènent ces touches à Volt :
 //!   1. le crochet clavier (toutes les fenêtres) : la touche est prise avant Windows ;
 //!   2. WM_APPCOMMAND : la commande arrive à la fenêtre de Volt quand elle est au premier plan.
+//!
 //! Dans les deux cas Volt garde la touche pour lui, sinon le lecteur de musique la reçoit aussi.
 use crate::{send, Cmd};
 use std::sync::atomic::{AtomicUsize, Ordering};

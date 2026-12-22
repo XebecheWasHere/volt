@@ -1,0 +1,16 @@
+{
+  "name": "volt-ui",
+  "private": true,
+  "description": "Outils de vérification de la fenêtre de Volt (ui/). Rien de tout ça n'est dans le .exe.",
+  "type": "module",
+  "scripts": {
+    "check": "prettier --check ui && eslint ui",
+    "format": "prettier --write ui"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
+    "prettier": "3.10.3"
+  }
+}

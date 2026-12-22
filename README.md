@@ -42,3 +42,12 @@ cargo build --release
 ```
 
 Le logo est dans `assets/` (SVG, PNG, ICO).
+
+La fenêtre de réglage est dans `ui/` (HTML, CSS, JS sans framework), intégrée au .exe à la compilation. Avant de pousser :
+
+```powershell
+cargo fmt; cargo clippy --all-targets -- -D warnings
+npm ci; npm run format; npm run check
+```
+
+GitHub refait ces vérifications (et les tests) à chaque envoi ; une version qui échoue n'est pas publiée.

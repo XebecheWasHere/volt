@@ -1,6 +1,6 @@
 //! Volumes (général et par application) et sorties audio, via les API Windows.
-use crate::Locked;
 use crate::config::Track;
+use crate::Locked;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use windows::core::{Interface, Result, GUID, HRESULT, HSTRING, PCWSTR};
@@ -72,7 +72,9 @@ fn describe(path: &str) -> Option<String> {
         langs.extend(["040904b0", "040c04b0", "040904e4"].map(String::from));
         for l in langs {
             let key = wide(&format!("\\StringFileInfo\\{l}\\FileDescription"));
-            if VerQueryValueW(buf.as_ptr() as *const c_void, PCWSTR(key.as_ptr()), &mut p, &mut len).as_bool() && len > 1 {
+            if VerQueryValueW(buf.as_ptr() as *const c_void, PCWSTR(key.as_ptr()), &mut p, &mut len).as_bool()
+                && len > 1
+            {
                 let s = std::slice::from_raw_parts(p as *const u16, len as usize);
                 let t = String::from_utf16_lossy(s).trim_end_matches('\0').trim().to_string();
                 if !t.is_empty() && t.chars().count() <= 48 {
@@ -316,19 +318,22 @@ fn dominant_color(path: &str) -> Option<String> {
         let mut bm = BITMAP::default();
         GetObjectW(ii.hbmColor, std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut c_void));
         let (w, h) = (bm.bmWidth.max(1), bm.bmHeight.max(1));
-        let mut bmi = BITMAPINFO::default();
-        bmi.bmiHeader = BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: w,
-            biHeight: -h,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let mut px = vec![0u8; (w * h * 4) as usize];
         let hdc = GetDC(None);
-        let lines = GetDIBits(hdc, ii.hbmColor, 0, h as u32, Some(px.as_mut_ptr() as *mut c_void), &mut bmi, DIB_RGB_COLORS);
+        let lines =
+            GetDIBits(hdc, ii.hbmColor, 0, h as u32, Some(px.as_mut_ptr() as *mut c_void), &mut bmi, DIB_RGB_COLORS);
         ReleaseDC(None, hdc);
         let _ = DeleteObject(ii.hbmColor);
         let _ = DeleteObject(ii.hbmMask);
@@ -347,7 +352,13 @@ fn dominant_color(path: &str) -> Option<String> {
                 continue;
             }
             let d = mx - mn;
-            let hue = if mx == r { ((g - b) / d).rem_euclid(6.0) } else if mx == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
+            let hue = if mx == r {
+                ((g - b) / d).rem_euclid(6.0)
+            } else if mx == g {
+                (b - r) / d + 2.0
+            } else {
+                (r - g) / d + 4.0
+            };
             let k = ((hue / 6.0) * 12.0) as usize % 12;
             let wgt = d / 255.0;
             buckets[k].0 += r * wgt;
@@ -398,10 +409,16 @@ pub fn open_apps() -> Vec<String> {
         let _ = EnumWindows(Some(cb), LPARAM(&mut pids as *mut Vec<u32> as isize));
     }
     const SKIP: [&str; 7] = [
-        "applicationframehost.exe", "textinputhost.exe", "shellexperiencehost.exe", "searchhost.exe",
-        "startmenuexperiencehost.exe", "systemsettings.exe", "volt.exe",
+        "applicationframehost.exe",
+        "textinputhost.exe",
+        "shellexperiencehost.exe",
+        "searchhost.exe",
+        "startmenuexperiencehost.exe",
+        "systemsettings.exe",
+        "volt.exe",
     ];
-    let names: BTreeSet<String> = pids.into_iter().filter_map(process_name).filter(|n| !SKIP.contains(&n.as_str())).collect();
+    let names: BTreeSet<String> =
+        pids.into_iter().filter_map(process_name).filter(|n| !SKIP.contains(&n.as_str())).collect();
     names.into_iter().collect()
 }
 

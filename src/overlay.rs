@@ -59,11 +59,20 @@ fn wide(s: &str) -> Vec<u16> {
 
 unsafe fn font(size: i32, bold: bool, face: PCWSTR) -> HFONT {
     CreateFontW(
-        -size, 0, 0, 0,
+        -size,
+        0,
+        0,
+        0,
         if bold { 700 } else { 400 },
-        0, 0, 0,
-        DEFAULT_CHARSET.0 as u32, OUT_DEFAULT_PRECIS.0 as u32, CLIP_DEFAULT_PRECIS.0 as u32, CLEARTYPE_QUALITY.0 as u32,
-        0, face,
+        0,
+        0,
+        0,
+        DEFAULT_CHARSET.0 as u32,
+        OUT_DEFAULT_PRECIS.0 as u32,
+        CLIP_DEFAULT_PRECIS.0 as u32,
+        CLEARTYPE_QUALITY.0 as u32,
+        0,
+        face,
     )
 }
 
@@ -180,8 +189,14 @@ pub fn create() -> Result<()> {
             w!("VoltOverlay"),
             w!(""),
             WS_POPUP,
-            x, 48, W, H,
-            None, None, hinst, None,
+            x,
+            48,
+            W,
+            H,
+            None,
+            None,
+            hinst,
+            None,
         )?;
         SetLayeredWindowAttributes(hwnd, COLORREF(KEY), 245, LWA_COLORKEY | LWA_ALPHA)?;
         HWND_RAW.store(hwnd.0 as isize, Ordering::Relaxed);

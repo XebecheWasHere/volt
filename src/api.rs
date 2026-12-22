@@ -103,7 +103,8 @@ fn snapshot() -> Value {
     let colors = app_colors(&cfg);
     let mut names = cfg.names.clone();
     names.extend(audio::known_names());
-    let available: Vec<Value> = audio::list_outputs().into_iter().map(|d| json!({"id": d.id, "name": d.name})).collect();
+    let available: Vec<Value> =
+        audio::list_outputs().into_iter().map(|d| json!({"id": d.id, "name": d.name})).collect();
     json!({
         "tracks": tracks, "selected": app().selected.load(Ordering::Relaxed),
         "serial": "Connecté (clavier)", "running": audio::running_apps(), "open": audio::open_apps(), "claimed": claimed,
@@ -227,7 +228,9 @@ fn post(path: &str, body: &Value) {
             if id.is_empty() || audio::list_outputs().iter().any(|d| d.id == id) {
                 let tracks = {
                     let mut c = a.cfg.locked();
-                    if let Some(t) = body["track"].as_u64().and_then(|i| c.tracks.get_mut(i as usize)).filter(|t| !t.master) {
+                    if let Some(t) =
+                        body["track"].as_u64().and_then(|i| c.tracks.get_mut(i as usize)).filter(|t| !t.master)
+                    {
                         t.output = Some(id.to_string());
                         config::save(&c);
                     }

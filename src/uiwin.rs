@@ -137,10 +137,8 @@ unsafe extern "system" fn appcommand_proc(
     _data: usize,
 ) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::UI::WindowsAndMessaging::WM_APPCOMMAND;
-    if msg == WM_APPCOMMAND {
-        if crate::keys::on_appcommand(crate::keys::appcommand_of(l.0)) {
-            return windows::Win32::Foundation::LRESULT(1);
-        }
+    if msg == WM_APPCOMMAND && crate::keys::on_appcommand(crate::keys::appcommand_of(l.0)) {
+        return windows::Win32::Foundation::LRESULT(1);
     }
     windows::Win32::UI::Shell::DefSubclassProc(hwnd, msg, w, l)
 }

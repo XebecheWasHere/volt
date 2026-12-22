@@ -10,6 +10,16 @@ permissions:
   contents: read
 
 jobs:
+  # Fenêtre (ui/) : mise en forme Prettier et règles ESLint.
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: npm ci
+      - run: npm run check
+
   build:
     runs-on: windows-latest
     steps:
@@ -28,6 +38,11 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$err) | Out-Null
           if ($err) { $err; exit 1 }
 
+      - name: Mise en forme et lint du code Rust
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+
       - name: Tests automatiques (une version qui échoue n'est pas publiée)
         run: cargo test --locked
 
@@ -41,7 +56,7 @@ jobs:
           path: target/release/volt.exe
 
   publier:
-    needs: build
+    needs: [page, build]
     if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     permissions:

@@ -58,7 +58,8 @@ pub fn check() {
     let Some(asset) = v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"] == "volt.exe")) else { return };
     if let Some(url) = asset["browser_download_url"].as_str().filter(|u| release_url_ok(u)) {
         let sha256 = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(|h| h.to_lowercase());
-        *LATEST.locked() = Some(Latest { version: tag.trim_start_matches('v').to_string(), url: url.to_string(), sha256 });
+        *LATEST.locked() =
+            Some(Latest { version: tag.trim_start_matches('v').to_string(), url: url.to_string(), sha256 });
     }
 }
 

@@ -39,7 +39,7 @@ pub fn add(hwnd: HWND) {
         // Icône n°1 des ressources du .exe (le logo Volt), à la taille des petites icônes.
         nid.hIcon = LoadImageW(
             hinst,
-            PCWSTR(1 as *const u16),
+            PCWSTR(std::ptr::without_provenance(1)), /* MAKEINTRESOURCE(1) */
             IMAGE_ICON,
             GetSystemMetrics(SM_CXSMICON),
             GetSystemMetrics(SM_CYSMICON),
@@ -124,9 +124,21 @@ fn check_and_install() {
     crate::overlay::show('\u{E895}', "Recherche d'une mise à jour…", "Sur GitHub", None, ms + 3000);
     crate::update::check();
     match crate::update::available() {
-        None => crate::overlay::show('\u{E73E}', "Volt est à jour", &format!("Version {}", crate::update::current()), None, ms + 1000),
+        None => crate::overlay::show(
+            '\u{E73E}',
+            "Volt est à jour",
+            &format!("Version {}", crate::update::current()),
+            None,
+            ms + 1000,
+        ),
         Some(l) => {
-            crate::overlay::show('\u{E896}', &format!("Installation de la version {}…", l.version), "Volt va redémarrer", None, 15000);
+            crate::overlay::show(
+                '\u{E896}',
+                &format!("Installation de la version {}…", l.version),
+                "Volt va redémarrer",
+                None,
+                15000,
+            );
             match crate::update::apply(false) {
                 Ok(_) => crate::quit(),
                 Err(e) => crate::overlay::show('\u{E783}', "Mise à jour impossible", &e, None, ms + 3000),
