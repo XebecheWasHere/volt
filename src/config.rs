@@ -56,9 +56,6 @@ pub struct Config {
     /// Thème de la fenêtre : "auto", "sombre" ou "clair".
     #[serde(default = "auto_theme")]
     pub theme: String,
-    /// Présentation des pistes : "mixage" (table de mixage) ou "molette" (grand cadran).
-    #[serde(default = "mixage_look")]
-    pub look: String,
     /// Installer les mises à jour sans demander.
     #[serde(default)]
     pub auto_update: bool,
@@ -70,10 +67,6 @@ fn yes() -> bool {
 
 fn auto_theme() -> String {
     "auto".into()
-}
-
-fn mixage_look() -> String {
-    "mixage".into()
 }
 
 impl Track {
@@ -110,7 +103,6 @@ impl Default for Config {
             invert: false,
             accel: true,
             theme: auto_theme(),
-            look: mixage_look(),
             auto_update: false,
             tracks: vec![
                 t("master", "Général", "🔊", true, false, &[]),
@@ -185,7 +177,7 @@ mod tests {
         assert_eq!(c.tracks[1].kind(), "others");
         assert_eq!(c.tracks[2].kind(), "apps");
         assert_eq!(c.outputs.len(), 2);
-        assert!(c.accel && !c.invert && c.theme == "auto" && c.look == "mixage");
+        assert!(c.accel && !c.invert && c.theme == "auto");
     }
 
     /// Un config.json écrit par une vieille version (sans les champs ajoutés depuis) doit se relire.
@@ -199,8 +191,17 @@ mod tests {
         assert_eq!(c.step, 0.05);
         assert_eq!(c.tracks[1].apps, ["spotify.exe"]);
         assert!(c.tracks[1].volume.is_none() && c.tracks[1].output.is_none() && !c.tracks[1].muted);
-        assert!(c.accel && c.theme == "auto" && c.look == "mixage" && !c.auto_update && !c.overlay_bottom);
+        assert!(c.accel && c.theme == "auto" && !c.auto_update && !c.overlay_bottom);
         assert!(c.outputs[0].id.is_empty());
+    }
+
+    /// La 0.11.0 écrivait un choix de présentation (« look »), retiré depuis : le fichier se relit quand même.
+    #[test]
+    fn choix_de_presentation_ignore() {
+        let c = parse(
+            r#"{"step":0.02,"look":"molette","tracks":[{"id":"master","name":"Général","icon":"x","master":true}]}"#,
+        );
+        assert_eq!(c.expect("fichier 0.11.0").step, 0.02);
     }
 
     #[test]
@@ -209,10 +210,8 @@ mod tests {
         c.tracks[2].volume = Some(0.4);
         c.tracks[3].output = Some("{0.0.0.00000000}.{abc}".into());
         c.tracks[1].output = Some(String::new());
-        c.look = "molette".into();
         let s = serde_json::to_string(&c).unwrap();
         let d = parse(&s).unwrap();
-        assert_eq!(d.look, "molette");
         assert_eq!(d.tracks[2].volume, Some(0.4));
         assert_eq!(d.tracks[3].output.as_deref(), Some("{0.0.0.00000000}.{abc}"));
         assert_eq!(d.tracks[1].output.as_deref(), Some(""));

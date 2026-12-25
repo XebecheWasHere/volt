@@ -1,5 +1,5 @@
-//! Petite fenêtre en surimpression, toujours au premier plan, dessinée comme la présentation choisie :
-//! un curseur horizontal pour « Table de mixage », un cadran rond pour « Molette ».
+//! Petite fenêtre en surimpression, toujours au premier plan, sombre ou claire :
+//! un cadran rond pour le volume, une pastille pour les messages.
 use crate::dessin::{sur_cadran, Toile};
 use crate::Locked;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU8, Ordering};
@@ -29,7 +29,6 @@ static CONTENT: Mutex<Option<Content>> = Mutex::new(None);
 static HWND_RAW: AtomicIsize = AtomicIsize::new(0);
 static DURATION: AtomicU32 = AtomicU32::new(1500);
 static BOTTOM: AtomicBool = AtomicBool::new(false);
-static MOLETTE: AtomicBool = AtomicBool::new(false);
 /// 0 : comme Windows, 1 : clair, 2 : sombre.
 static THEME: AtomicU8 = AtomicU8::new(0);
 
@@ -38,9 +37,8 @@ pub fn set_bottom(b: bool) {
     BOTTOM.store(b, Ordering::Relaxed);
 }
 
-/// Présentation (« mixage » ou « molette ») et thème (« auto », « clair » ou « sombre »).
-pub fn set_style(look: &str, theme: &str) {
-    MOLETTE.store(look == "molette", Ordering::Relaxed);
+/// Thème : « auto », « clair » ou « sombre ».
+pub fn set_theme(theme: &str) {
     let t = match theme {
         "clair" => 1,
         "sombre" => 2,
@@ -79,7 +77,6 @@ fn post(c: Content, ms: u32) {
     }
 }
 
-/// Mêmes couleurs que la fenêtre (ui.css).
 struct Colors {
     card: u32,
     deep: u32,
@@ -88,29 +85,29 @@ struct Colors {
     ink: u32,
     dim: u32,
     acc: u32,
-    accink: u32,
     mute: u32,
 }
 
-fn colors(molette: bool, dark: bool) -> Colors {
-    let c = |card, deep, line, edge, ink, dim, acc, accink, mute| Colors {
-        card,
-        deep,
-        line,
-        edge,
-        ink,
-        dim,
-        acc,
-        accink,
-        mute,
-    };
-    match (molette, dark) {
-        (false, true) => c(0x1C1B19, 0x282623, 0x45423C, 0x857F73, 0xF3F0E9, 0xACA698, 0xFF7A33, 0x1A0D05, 0x6B665C),
-        (false, false) => c(0xD9D6CF, 0xC6C2B9, 0xAEAA9F, 0x76726A, 0x22211F, 0x4B4740, 0xBD440A, 0xFFFFFF, 0x8B867B),
-        (true, true) => c(0x0D0B14, 0x1A1626, 0x3A3350, 0x7F749B, 0xF5F2FF, 0xB4AACF, 0xA98BFF, 0x160A30, 0x625880),
-        (true, false) => c(0xF7F5FC, 0xECE7F7, 0xCDC4E4, 0x776C94, 0x1C1433, 0x564C70, 0x6B3FD4, 0xFFFFFF, 0xA59CBD),
-    }
-}
+const SOMBRE: Colors = Colors {
+    card: 0x0D0B14,
+    deep: 0x1A1626,
+    line: 0x3A3350,
+    edge: 0x7F749B,
+    ink: 0xF5F2FF,
+    dim: 0xB4AACF,
+    acc: 0xA98BFF,
+    mute: 0x625880,
+};
+const CLAIR: Colors = Colors {
+    card: 0xF7F5FC,
+    deep: 0xECE7F7,
+    line: 0xCDC4E4,
+    edge: 0x776C94,
+    ink: 0x1C1433,
+    dim: 0x564C70,
+    acc: 0x6B3FD4,
+    mute: 0xA59CBD,
+};
 
 /// Thème sombre demandé, ou celui des applis de Windows en « auto ».
 fn dark() -> bool {
@@ -224,45 +221,7 @@ fn panel(w: i32, h: i32, radius: f32, c: &Colors) -> (Toile, f32) {
     (t, m)
 }
 
-/// « Table de mixage » : une tranche couchée, avec ses graduations et son curseur.
-unsafe fn draw_fader(k: &Content, v: f32, c: &Colors, dark: bool) -> Toile {
-    let (mut t, m) = panel(400, 104, 10.0, c);
-    let mi = MARGE;
-    t.rect((m + 14.0, m + 14.0, m + 62.0, m + 90.0), 6.0, if k.muted { c.mute } else { c.acc });
-    text(
-        &mut t,
-        &k.glyph.to_string(),
-        (mi + 14, mi + 14, mi + 62, mi + 90),
-        Police(24, 400, ICONES),
-        c.accink,
-        DT_CENTER,
-    );
-    let l = text(&mut t, &k.title, (mi + 78, mi + 10, mi + 300, mi + 44), Police(21, 700, TITRE), c.ink, DT_LEFT);
-    if l < 200 {
-        let x = mi + 78 + l + 10;
-        text(&mut t, &k.sub, (x, mi + 13, mi + 304, mi + 44), Police(13, 600, TEXTE), c.dim, DT_LEFT);
-    }
-    let pct = format!("{} %", (v * 100.0).round() as i32);
-    let ink = if k.muted { c.dim } else { c.ink };
-    text(&mut t, &pct, (mi + 304, mi + 10, mi + 384, mi + 44), Police(25, 700, TITRE), ink, DT_RIGHT);
-    let (x0, x1, y) = (m + 91.0, m + 371.0, m + 70.0);
-    for i in 0..=10 {
-        let x = x0 + (x1 - x0) * i as f32 / 10.0;
-        t.rect((x - 0.5, y - 14.0, x + 0.5, y + 14.0), 0.0, c.edge);
-    }
-    t.rect((x0 - 13.0, y - 6.0, x1 + 13.0, y + 6.0), 3.0, c.card);
-    t.rect((x0 - 13.0, y - 3.5, x1 + 13.0, y + 3.5), 3.5, if dark { 0x0B0A09 } else { 0x22211F });
-    let x = x0 + (x1 - x0) * v;
-    // Curseur : corps, arête sombre, repère blanc au milieu.
-    let (corps, ombre, repere) = if k.muted { (0x8B867D, 0x75716A, 0xDEDBD3) } else { (0xF0702B, 0xD9530F, 0xFFFFFF) };
-    t.rect((x - 13.0, y - 17.0, x + 13.0, y + 19.0), 5.0, 0x14120F);
-    t.rect((x - 13.0, y - 18.0, x + 13.0, y + 17.0), 4.0, corps);
-    t.rect((x + 1.0, y - 18.0, x + 13.0, y + 17.0), 4.0, ombre);
-    t.rect((x - 1.5, y - 18.0, x + 1.5, y + 17.0), 0.0, repere);
-    t
-}
-
-/// « Molette » : le grand cadran de la fenêtre, en petit.
+/// Volume d'une piste : un cadran de 270°, le pourcentage au milieu.
 unsafe fn draw_dial(k: &Content, v: f32, c: &Colors) -> Toile {
     let d = 200;
     let (mut t, m) = panel(d, d, d as f32 / 2.0, c);
@@ -287,19 +246,13 @@ unsafe fn draw_dial(k: &Content, v: f32, c: &Colors) -> Toile {
     t
 }
 
-/// Message sans volume : même panneau que la présentation, icône à gauche, deux lignes de texte.
-unsafe fn draw_message(k: &Content, molette: bool, c: &Colors) -> Toile {
-    let (mut t, m) = panel(400, 84, if molette { 42.0 } else { 10.0 }, c);
+/// Message sans volume : une pastille, icône à gauche, deux lignes de texte.
+unsafe fn draw_message(k: &Content, c: &Colors) -> Toile {
+    let (mut t, m) = panel(400, 84, 42.0, c);
     let mi = MARGE;
-    let ink = if molette {
-        t.disque(m + 42.0, m + 42.0, 31.0, c.acc);
-        t.disque(m + 42.0, m + 42.0, 28.5, c.deep);
-        c.acc
-    } else {
-        t.rect((m + 14.0, m + 14.0, m + 70.0, m + 70.0), 6.0, c.acc);
-        c.accink
-    };
-    text(&mut t, &k.glyph.to_string(), (mi + 14, mi + 14, mi + 70, mi + 70), Police(24, 400, ICONES), ink, DT_CENTER);
+    t.disque(m + 42.0, m + 42.0, 31.0, c.acc);
+    t.disque(m + 42.0, m + 42.0, 28.5, c.deep);
+    text(&mut t, &k.glyph.to_string(), (mi + 14, mi + 14, mi + 70, mi + 70), Police(24, 400, ICONES), c.acc, DT_CENTER);
     text(&mut t, &k.title, (mi + 88, mi + 14, mi + 380, mi + 44), Police(19, 700, TITRE), c.ink, DT_LEFT);
     text(&mut t, &k.sub, (mi + 88, mi + 44, mi + 380, mi + 68), Police(14, 400, TEXTE), c.dim, DT_LEFT);
     t
@@ -307,14 +260,12 @@ unsafe fn draw_message(k: &Content, molette: bool, c: &Colors) -> Toile {
 
 /// Dessine le contenu courant et place la fenêtre, transparence comprise.
 unsafe fn render(hwnd: HWND) {
-    let (molette, dark) = (MOLETTE.load(Ordering::Relaxed), dark());
-    let c = colors(molette, dark);
+    let c = if dark() { SOMBRE } else { CLAIR };
     let t = match CONTENT.locked().as_ref() {
         None => return,
         Some(k) => match k.value.map(|v| v.clamp(0.0, 1.0)) {
-            Some(v) if molette => draw_dial(k, v, &c),
-            Some(v) => draw_fader(k, v, &c, dark),
-            None => draw_message(k, molette, &c),
+            Some(v) => draw_dial(k, v, &c),
+            None => draw_message(k, &c),
         },
     };
     let Some((dc, bmp, bits)) = image(t.w, t.h) else { return };

@@ -256,7 +256,7 @@ fn main() {
 
     autostart::migrate();
     overlay::set_bottom(cfg.overlay_bottom);
-    overlay::set_style(&cfg.look, &cfg.theme);
+    overlay::set_theme(&cfg.theme);
     let _ = APP.set(App { cfg: Mutex::new(cfg), selected: AtomicUsize::new(0) });
     let (tx, rx) = channel();
     let _ = TX.set(Mutex::new(tx));

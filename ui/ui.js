@@ -162,32 +162,15 @@ const strip = (t, id) => `<div class="strip ${cls(t)}" id="${id}" ${lvl(t)}>
   ${appsBtn(t)}
  </div>`;
 
-// Molette : la piste choisie en grand cadran, les autres à côté (un clic les met dans le cadran).
-const dial = (t, id) => `<div class="strip dial ${cls(t)}" id="${id}" ${lvl(t)}>
-  <div class="knob"><i class="arc" aria-hidden="true"></i><i class="face" aria-hidden="true"></i><i class="dot" aria-hidden="true"></i>${range(t)}
-   <div class="read"><div class="spct">${pct(t)}</div><div class="dname">${esc(t.name)}</div></div></div>
-  ${outLine(t)}
-  <div class="dacts">${muteBtn(t)}${appsBtn(t)}</div>
- </div>`;
-const side = (t, id) =>
-  `<button class="side ${cls(t)}" id="${id}" ${lvl(t)} data-sel="${t.index}" aria-label="Choisir ${esc(t.name)}, ${pct(t)}"><span>${esc(t.name)}</span><b>${pct(t)}</b><i aria-hidden="true"></i></button>`;
-
 function renderStrips() {
-  const box = $("strips"),
-    look = S.settings.look == "molette" ? "molette" : "mixage",
-    cur = S.tracks[S.selected] || S.tracks[0];
-  const zones =
-    look == "molette"
-      ? [[cur, dial], ...S.tracks.filter((t) => t != cur).map((t) => [t, side])]
-      : S.tracks.map((t) => [t, strip]);
-  if (document.documentElement.dataset.look != look || box.children.length != zones.length) {
-    document.documentElement.dataset.look = look;
+  const box = $("strips");
+  if (box.children.length != S.tracks.length) {
     box.innerHTML = "";
     for (const k in last) if (k.startsWith("strip-")) delete last[k];
   }
-  zones.forEach(([t, draw], k) => {
+  S.tracks.forEach((t, k) => {
     const id = "strip-" + k,
-      h = draw(t, id);
+      h = strip(t, id);
     if (last[id] === h) return;
     // pendant qu'on tire un curseur, sa tranche n'est pas redessinée
     if (busy && document.activeElement && document.activeElement.dataset.i == String(t.index)) return;
@@ -421,30 +404,18 @@ function renderSettings() {
         "palette",
         "Apparence",
         row(
-          "Pistes",
+          "Thème",
           sg(
-            "look",
-            "Pistes",
-            [
-              ["mixage", "Table de mixage"],
-              ["molette", "Molette"],
-            ],
-            st.look,
-          ),
-        ) +
-          row(
+            "theme",
             "Thème",
-            sg(
-              "theme",
-              "Thème",
-              [
-                ["auto", "Auto"],
-                ["sombre", "Sombre"],
-                ["clair", "Clair"],
-              ],
-              st.theme,
-            ),
+            [
+              ["auto", "Auto"],
+              ["sombre", "Sombre"],
+              ["clair", "Clair"],
+            ],
+            st.theme,
           ),
+        ),
       );
   }
   if (tab == "about") {
@@ -559,11 +530,7 @@ win.addEventListener("click", async (e) => {
     renderSettings();
     $("tab-" + tab).focus();
   }
-  if (d.sel != null) {
-    await act_("/api/select", { track: +d.sel });
-    // Molette : la piste cliquée est passée dans le cadran, le focus la suit.
-    if (b.classList.contains("side")) document.querySelector(".dial input").focus();
-  }
+  if (d.sel != null) await act_("/api/select", { track: +d.sel });
   if (d.mute != null) {
     const t = S.tracks[+d.mute];
     await act_("/api/mute", { track: +d.mute, muted: !t.muted });
@@ -677,49 +644,6 @@ win.addEventListener("input", (e) => {
   clearTimeout(tm);
   tm = setTimeout(() => api("/api/volume", { track: +i, value: v }).catch(() => {}), 40);
 });
-// Grand cadran : on tire autour du centre ou on tourne la molette de la souris ; le curseur caché fait le reste.
-const turn = (inp, v) => {
-  inp.value = Math.max(0, Math.min(100, Math.round(v)));
-  inp.dispatchEvent(new Event("input", { bubbles: true }));
-};
-const aim = (e) => {
-  const k = document.querySelector(".knob"),
-    r = k.getBoundingClientRect(),
-    x = e.clientX - r.left - r.width / 2,
-    y = e.clientY - r.top - r.height / 2;
-  // 0 en bas à gauche, 270 en bas à droite ; dans le vide du bas, on reste au bout le plus proche.
-  const a = ((Math.atan2(x, -y) * 180) / Math.PI + 495) % 360;
-  turn(k.querySelector("input"), a <= 270 ? a / 2.7 : a < 315 ? 100 : 0);
-};
-win.addEventListener("pointerdown", (e) => {
-  const k = e.target.closest(".knob"),
-    inp = k && k.querySelector("input");
-  if (!inp || inp.disabled || e.button != 0) return;
-  e.preventDefault();
-  inp.focus();
-  k.setPointerCapture(e.pointerId);
-  aim(e);
-});
-win.addEventListener("pointermove", (e) => {
-  if (e.target.classList.contains("knob") && e.target.hasPointerCapture(e.pointerId)) aim(e);
-});
-let wt;
-win.addEventListener(
-  "wheel",
-  (e) => {
-    const k = e.target.closest(".knob"),
-      inp = k && k.querySelector("input");
-    if (!inp || inp.disabled || !e.deltaY) return;
-    e.preventDefault();
-    inp.focus();
-    turn(inp, +inp.value - Math.sign(e.deltaY) * S.settings.step);
-    clearTimeout(wt);
-    wt = setTimeout(() => {
-      busy = false;
-    }, 300);
-  },
-  { passive: false },
-);
 win.addEventListener("change", async (e) => {
   const t = e.target;
   if (t.dataset.i != null) busy = false;
