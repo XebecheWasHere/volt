@@ -20,20 +20,20 @@
   --shadow: 0 1px 2px rgba(20, 18, 14, 0.2), 0 18px 48px rgba(20, 18, 14, 0.35);
 }
 :root[data-look="molette"] {
-  --card: light-dark(#f3faf6, #08110f);
-  --card2: light-dark(#d3e6dc, #1c332d);
-  --deep: light-dark(#e2f0e8, #12231f);
-  --line: light-dark(#b7d2c5, #25423a);
-  --edge: light-dark(#64857a, #5f8577);
-  --ink: light-dark(#0b231b, #e9fff6);
-  --ink2: light-dark(#2c4a3e, #bfe0d3);
-  --dim: light-dark(#40604f, #9cc7b8);
-  --acc: light-dark(#08784a, #3df5a6);
-  --accink: light-dark(#ffffff, #062018);
-  --soft: light-dark(#c9efdc, #16392d);
-  --ok: light-dark(#08704a, #3df5a6);
+  --card: light-dark(#f7f5fc, #0d0b14);
+  --card2: light-dark(#e0d9f1, #2a2440);
+  --deep: light-dark(#ece7f7, #1a1626);
+  --line: light-dark(#cdc4e4, #3a3350);
+  --edge: light-dark(#776c94, #7f749b);
+  --ink: light-dark(#1c1433, #f5f2ff);
+  --ink2: light-dark(#413857, #d5cdea);
+  --dim: light-dark(#564c70, #b4aacf);
+  --acc: light-dark(#6b3fd4, #a98bff);
+  --accink: light-dark(#ffffff, #160a30);
+  --soft: light-dark(#e2d6fb, #30244f);
+  --ok: light-dark(#08704a, #6fd3a0);
   --bad: light-dark(#a8352a, #ff8a78);
-  --mute: light-dark(#8aa89b, #4a6d61);
+  --mute: light-dark(#a59cbd, #625880);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -1028,6 +1028,11 @@ kbd {
   transform: translateX(-50%);
   border-radius: var(--r1);
   background: var(--acc);
+}
+:root[data-look="molette"] .screen i {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
 }
 .screen em {
   position: absolute;

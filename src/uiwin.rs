@@ -169,7 +169,6 @@ pub fn run(open_now: bool) -> ! {
                             '\u{E783}',
                             "Fenêtre impossible à ouvrir",
                             "Installe « Microsoft Edge WebView2 Runtime »",
-                            None,
                             5000,
                         ),
                     }

@@ -14,6 +14,7 @@ mod api;
 mod audio;
 mod autostart;
 mod config;
+mod dessin;
 mod keys;
 mod overlay;
 mod tray;
@@ -92,14 +93,7 @@ fn glyph(id: &str) -> char {
 fn show_track(i: usize, v: Option<f32>) {
     let cfg = app().cfg.locked();
     if let Some(t) = cfg.tracks.get(i) {
-        let sub = if t.muted {
-            "Son coupé"
-        } else if v.is_some() {
-            "Volume"
-        } else {
-            "Aucune appli active"
-        };
-        overlay::show(glyph(&t.id), &t.name, sub, v, cfg.overlay_ms);
+        overlay::show_volume(glyph(&t.id), &t.name, v, t.muted, cfg.overlay_ms);
     }
 }
 
@@ -161,7 +155,6 @@ fn run_cmd(cmd: Cmd, last_step: &mut Option<std::time::Instant>, streak: &mut u3
                     '\u{E7F6}',
                     "Sortie non configurée",
                     "À régler dans la fenêtre de réglage",
-                    None,
                     cfg.overlay_ms,
                 );
                 return;
@@ -172,7 +165,7 @@ fn run_cmd(cmd: Cmd, last_step: &mut Option<std::time::Instant>, streak: &mut u3
             let ok = audio::set_default_output(&target.id).is_ok();
             let g = if target.label.to_lowercase().contains("casque") { '\u{E7F6}' } else { '\u{E7F5}' };
             let sub = if ok { "Sortie audio" } else { "Échec du changement de sortie" };
-            overlay::show(g, &target.label, sub, None, cfg.overlay_ms);
+            overlay::show(g, &target.label, sub, cfg.overlay_ms);
         }
     }
 }
@@ -263,6 +256,7 @@ fn main() {
 
     autostart::migrate();
     overlay::set_bottom(cfg.overlay_bottom);
+    overlay::set_style(&cfg.look, &cfg.theme);
     let _ = APP.set(App { cfg: Mutex::new(cfg), selected: AtomicUsize::new(0) });
     let (tx, rx) = channel();
     let _ = TX.set(Mutex::new(tx));
@@ -325,7 +319,7 @@ fn main() {
 
     if after_update {
         let ms = app().cfg.locked().overlay_ms;
-        overlay::show('\u{E895}', "Volt mis à jour", &format!("Version {}", update::current()), None, ms + 1500);
+        overlay::show('\u{E895}', "Volt mis à jour", &format!("Version {}", update::current()), ms + 1500);
     }
     // Boucle de messages du fil principal : fenêtre de réglage, surimpression, raccourcis.
     uiwin::run(after_update || !background);

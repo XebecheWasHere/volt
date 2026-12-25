@@ -121,14 +121,13 @@ fn menu(hwnd: HWND) {
 /// Vérifie tout de suite sur GitHub ; installe si une version plus récente existe.
 fn check_and_install() {
     let ms = crate::app().cfg.locked().overlay_ms;
-    crate::overlay::show('\u{E895}', "Recherche d'une mise à jour…", "Sur GitHub", None, ms + 3000);
+    crate::overlay::show('\u{E895}', "Recherche d'une mise à jour…", "Sur GitHub", ms + 3000);
     crate::update::check();
     match crate::update::available() {
         None => crate::overlay::show(
             '\u{E73E}',
             "Volt est à jour",
             &format!("Version {}", crate::update::current()),
-            None,
             ms + 1000,
         ),
         Some(l) => {
@@ -136,12 +135,11 @@ fn check_and_install() {
                 '\u{E896}',
                 &format!("Installation de la version {}…", l.version),
                 "Volt va redémarrer",
-                None,
                 15000,
             );
             match crate::update::apply(false) {
                 Ok(_) => crate::quit(),
-                Err(e) => crate::overlay::show('\u{E783}', "Mise à jour impossible", &e, None, ms + 3000),
+                Err(e) => crate::overlay::show('\u{E783}', "Mise à jour impossible", &e, ms + 3000),
             }
         }
     }

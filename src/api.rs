@@ -165,9 +165,10 @@ fn post(path: &str, body: &Value) {
             if let Some(v) = body["look"].as_str().filter(|v| ["mixage", "molette"].contains(v)) {
                 cfg.look = v.to_string();
             }
+            overlay::set_style(&cfg.look, &cfg.theme);
             config::save(&cfg);
             if preview {
-                overlay::show('\u{E767}', "Volt", "Aperçu de la surimpression", Some(0.5), cfg.overlay_ms);
+                overlay::show_volume('\u{E767}', "Aperçu", Some(0.5), false, cfg.overlay_ms);
             }
         }
         "/api/mute" => {
@@ -192,7 +193,7 @@ fn post(path: &str, body: &Value) {
         }
         "/api/preview" => {
             let ms = a.cfg.locked().overlay_ms;
-            overlay::show('\u{E767}', "Volt", "Aperçu de la surimpression", Some(0.5), ms);
+            overlay::show_volume('\u{E767}', "Aperçu", Some(0.5), false, ms);
         }
         "/api/select" => {
             let n = a.cfg.locked().tracks.len();
