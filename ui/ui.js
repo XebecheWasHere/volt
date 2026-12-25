@@ -127,13 +127,6 @@ function applyTheme() {
 }
 
 // ----- écran principal
-const LEDS = 16;
-const leds = (v) => {
-  const n = v == null ? 0 : Math.round(v * LEDS);
-  return `<div class="leds" aria-hidden="true">${Array.from({ length: LEDS }, (_, k) => `<i class="${k < n ? "on" : ""} ${k >= LEDS - 2 ? "hot" : k >= LEDS - 5 ? "warm" : ""}"></i>`).join("")}</div>`;
-};
-const cap = (v) =>
-  v == null ? "" : `<span class="cap" style="bottom:${(v * 118).toFixed(1)}px" aria-hidden="true"></span>`;
 const devName = (id) => {
   const d = S.available.find((x) => x.id == id);
   return d ? d.name : "Débranché";
@@ -146,32 +139,55 @@ function outLine(t) {
     hd = S.outputs[0] && S.outputs[0].id == t.output;
   return `<div class="out1" title="${esc(n)}">${svg(hd ? "head" : "spk")}<span>${esc(n)}</span></div>`;
 }
-function strip(t) {
-  const v = t.volume,
-    i = t.index,
-    n = t.kind == "master" ? "" : plural((t.apps || []).length),
-    m = !!t.muted,
-    sel = i == S.selected,
-    pct = m ? "coupé" : v == null ? "muet" : Math.round(v * 100) + " %";
-  return `<div class="strip ${sel ? "sel" : ""} ${m ? "muted" : ""}" id="strip-${i}">
-  <button class="sicon" data-sel="${i}" aria-label="Choisir ${esc(t.name)}" aria-pressed="${sel}">${svg(t.id)}</button>
-  <div class="sname" title="${esc(t.name)}">${esc(t.name)}</div>
-  <div class="fader">${leds(v)}${cap(v)}<input type="range" min="0" max="100" value="${v == null ? 0 : Math.round(v * 100)}" ${v == null ? "disabled" : ""} data-i="${i}" aria-label="Volume ${esc(t.name)}" aria-valuetext="${pct}"></div>
-  <div class="spct ${m || v == null ? "off" : ""}">${pct}</div>
+// Ce que les deux présentations ont en commun : état affiché, curseur, couper le son, applis.
+const pct = (t) => (t.muted ? "coupé" : t.volume == null ? "muet" : Math.round(t.volume * 100) + " %");
+const cls = (t) => `${t.index == S.selected ? "sel" : ""} ${t.muted ? "muted" : ""} ${t.volume == null ? "novol" : ""}`;
+const lvl = (t) => `style="--v:${t.volume == null ? 0 : t.volume.toFixed(2)}"`;
+const range = (t) =>
+  `<input type="range" min="0" max="100" value="${t.volume == null ? 0 : Math.round(t.volume * 100)}" ${t.volume == null ? "disabled" : ""} data-i="${t.index}" aria-label="Volume ${esc(t.name)}" aria-valuetext="${pct(t)}">`;
+const muteBtn = (t) =>
+  `<button class="mute ${t.muted ? "on" : ""}" data-mute="${t.index}" ${t.volume == null && !t.muted ? "disabled" : ""} aria-pressed="${!!t.muted}" aria-label="Couper ${esc(t.name)}">${svg(t.muted ? "muted" : "snd")}${t.muted ? "Coupé" : "Couper"}</button>`;
+const appsBtn = (t) =>
+  t.kind == "master"
+    ? "<span></span>"
+    : `<button class="sapps" data-open="${esc(t.id)}" aria-expanded="${openId == t.id}">${plural((t.apps || []).length)}</button>`;
+
+// Table de mixage : une tranche par piste, avec son curseur vertical.
+const strip = (t, id) => `<div class="strip ${cls(t)}" id="${id}" ${lvl(t)}>
+  <button class="pick" data-sel="${t.index}" aria-label="Choisir ${esc(t.name)}" aria-pressed="${t.index == S.selected}" title="${esc(t.name)}">${svg(t.id)}<span>${esc(t.name)}</span></button>
+  <div class="fader"><i class="rail" aria-hidden="true"></i><i class="cap" aria-hidden="true"></i>${range(t)}</div>
+  <div class="spct">${pct(t)}</div>
   ${outLine(t)}
-  <button class="mute ${m ? "on" : ""}" data-mute="${i}" ${v == null && !m ? "disabled" : ""} aria-pressed="${m}" aria-label="${m ? "Remettre le son de" : "Couper"} ${esc(t.name)}" title="${m ? "Remettre le son" : "Couper le son"}">${svg(m ? "muted" : "snd")}</button>
-  ${n ? `<button class="sapps" data-open="${esc(t.id)}" aria-expanded="${openId == t.id}">${n}</button>` : "<span></span>"}
+  ${muteBtn(t)}
+  ${appsBtn(t)}
  </div>`;
-}
+
+// Molette : la piste choisie en grand cadran, les autres à côté (un clic les met dans le cadran).
+const dial = (t, id) => `<div class="strip dial ${cls(t)}" id="${id}" ${lvl(t)}>
+  <div class="knob"><i class="arc" aria-hidden="true"></i><i class="face" aria-hidden="true"></i><i class="dot" aria-hidden="true"></i>${range(t)}
+   <div class="read"><div class="spct">${pct(t)}</div><div class="dname">${esc(t.name)}</div></div></div>
+  ${outLine(t)}
+  <div class="dacts">${muteBtn(t)}${appsBtn(t)}</div>
+ </div>`;
+const side = (t, id) =>
+  `<button class="side ${cls(t)}" id="${id}" ${lvl(t)} data-sel="${t.index}" aria-label="Choisir ${esc(t.name)}, ${pct(t)}"><span>${esc(t.name)}</span><b>${pct(t)}</b><i aria-hidden="true"></i></button>`;
+
 function renderStrips() {
-  const box = $("strips");
-  if (box.children.length != S.tracks.length) {
+  const box = $("strips"),
+    look = S.settings.look == "molette" ? "molette" : "mixage",
+    cur = S.tracks[S.selected] || S.tracks[0];
+  const zones =
+    look == "molette"
+      ? [[cur, dial], ...S.tracks.filter((t) => t != cur).map((t) => [t, side])]
+      : S.tracks.map((t) => [t, strip]);
+  if (document.documentElement.dataset.look != look || box.children.length != zones.length) {
+    document.documentElement.dataset.look = look;
     box.innerHTML = "";
     for (const k in last) if (k.startsWith("strip-")) delete last[k];
   }
-  S.tracks.forEach((t) => {
-    const id = "strip-" + t.index,
-      h = strip(t);
+  zones.forEach(([t, draw], k) => {
+    const id = "strip-" + k,
+      h = draw(t, id);
     if (last[id] === h) return;
     // pendant qu'on tire un curseur, sa tranche n'est pas redessinée
     if (busy && document.activeElement && document.activeElement.dataset.i == String(t.index)) return;
@@ -405,18 +421,30 @@ function renderSettings() {
         "palette",
         "Apparence",
         row(
-          "Thème",
+          "Pistes",
           sg(
-            "theme",
-            "Thème",
+            "look",
+            "Pistes",
             [
-              ["auto", "Auto"],
-              ["sombre", "Sombre"],
-              ["clair", "Clair"],
+              ["mixage", "Table de mixage"],
+              ["molette", "Molette"],
             ],
-            st.theme,
+            st.look,
           ),
-        ),
+        ) +
+          row(
+            "Thème",
+            sg(
+              "theme",
+              "Thème",
+              [
+                ["auto", "Auto"],
+                ["sombre", "Sombre"],
+                ["clair", "Clair"],
+              ],
+              st.theme,
+            ),
+          ),
       );
   }
   if (tab == "about") {
@@ -531,7 +559,11 @@ win.addEventListener("click", async (e) => {
     renderSettings();
     $("tab-" + tab).focus();
   }
-  if (d.sel != null) await act_("/api/select", { track: +d.sel });
+  if (d.sel != null) {
+    await act_("/api/select", { track: +d.sel });
+    // Molette : la piste cliquée est passée dans le cadran, le focus la suit.
+    if (b.classList.contains("side")) document.querySelector(".dial input").focus();
+  }
   if (d.mute != null) {
     const t = S.tracks[+d.mute];
     await act_("/api/mute", { track: +d.mute, muted: !t.muted });
@@ -554,7 +586,7 @@ win.addEventListener("click", async (e) => {
             ? { overlay_ms: Math.round(+v * 1000) }
             : d.set == "pos"
               ? { overlay_bottom: v == "bas" }
-              : { theme: v };
+              : { [d.set]: v };
     await act_("/api/settings", body);
   }
   if (d.sw) {
@@ -640,13 +672,54 @@ win.addEventListener("input", (e) => {
   const st = e.target.closest(".strip"),
     v = e.target.value / 100;
   st.querySelector(".spct").textContent = e.target.value + " %";
-  st.querySelector(".leds").outerHTML = leds(v);
-  const c = st.querySelector(".cap");
-  if (c) c.style.bottom = (v * 118).toFixed(1) + "px";
+  st.style.setProperty("--v", v);
   e.target.setAttribute("aria-valuetext", e.target.value + " %");
   clearTimeout(tm);
   tm = setTimeout(() => api("/api/volume", { track: +i, value: v }).catch(() => {}), 40);
 });
+// Grand cadran : on tire autour du centre ou on tourne la molette de la souris ; le curseur caché fait le reste.
+const turn = (inp, v) => {
+  inp.value = Math.max(0, Math.min(100, Math.round(v)));
+  inp.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const aim = (e) => {
+  const k = document.querySelector(".knob"),
+    r = k.getBoundingClientRect(),
+    x = e.clientX - r.left - r.width / 2,
+    y = e.clientY - r.top - r.height / 2;
+  // 0 en bas à gauche, 270 en bas à droite ; dans le vide du bas, on reste au bout le plus proche.
+  const a = ((Math.atan2(x, -y) * 180) / Math.PI + 495) % 360;
+  turn(k.querySelector("input"), a <= 270 ? a / 2.7 : a < 315 ? 100 : 0);
+};
+win.addEventListener("pointerdown", (e) => {
+  const k = e.target.closest(".knob"),
+    inp = k && k.querySelector("input");
+  if (!inp || inp.disabled || e.button != 0) return;
+  e.preventDefault();
+  inp.focus();
+  k.setPointerCapture(e.pointerId);
+  aim(e);
+});
+win.addEventListener("pointermove", (e) => {
+  if (e.target.classList.contains("knob") && e.target.hasPointerCapture(e.pointerId)) aim(e);
+});
+let wt;
+win.addEventListener(
+  "wheel",
+  (e) => {
+    const k = e.target.closest(".knob"),
+      inp = k && k.querySelector("input");
+    if (!inp || inp.disabled || !e.deltaY) return;
+    e.preventDefault();
+    inp.focus();
+    turn(inp, +inp.value - Math.sign(e.deltaY) * S.settings.step);
+    clearTimeout(wt);
+    wt = setTimeout(() => {
+      busy = false;
+    }, 300);
+  },
+  { passive: false },
+);
 win.addEventListener("change", async (e) => {
   const t = e.target;
   if (t.dataset.i != null) busy = false;

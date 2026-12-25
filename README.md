@@ -1,6 +1,6 @@
 # Volt
 
-Le volume de chaque appli, à la molette du clavier (Razer BlackWidow V3) : Windows, jeux, musique et Discord. Petit programme Windows en Rust, sans console, avec une surimpression à l'écran et une fenêtre de réglage compacte en forme de table de mixage : une tranche par piste, les applis à ajouter en un clic (celles qui jouent du son et celles qui sont simplement ouvertes) et un interrupteur casque ou haut-parleurs.
+Le volume de chaque appli, à la molette du clavier (Razer BlackWidow V3) : Windows, jeux, musique et Discord. Petit programme Windows en Rust, sans console, avec une surimpression à l'écran et une fenêtre de réglage compacte, au choix table de mixage (une tranche par piste) ou molette (la piste choisie en grand cadran), les applis à ajouter en un clic (celles qui jouent du son et celles qui sont simplement ouvertes) et un interrupteur casque ou haut-parleurs.
 
 ## Commandes
 
@@ -25,7 +25,7 @@ irm https://raw.githubusercontent.com/XebecheWasHere/volt/main/install.ps1 | iex
 
 Volt est installé dans `%LOCALAPPDATA%\Programs\Volt`, avec des raccourcis sur le Bureau et dans le menu Démarrer, et se lance avec Windows. Les réglages sont dans `config.json`, à côté de `volt.exe`.
 
-Dans la fenêtre, l'icône de réglages ouvre une page avec : les périphériques du casque et des haut-parleurs, la sortie de chaque piste (par exemple la musique sur les haut-parleurs et Discord dans le casque), le pas de la molette (1, 2 ou 5 %), la durée et la position de la surimpression, le lancement avec Windows et le rappel des raccourcis.
+Dans la fenêtre, l'icône de réglages ouvre une page avec : les périphériques du casque et des haut-parleurs, la sortie de chaque piste (par exemple la musique sur les haut-parleurs et Discord dans le casque), le pas de la molette (1, 2 ou 5 %), la durée et la position de la surimpression, la présentation des pistes (table de mixage ou molette), le thème, le lancement avec Windows et le rappel des raccourcis.
 
 ## Mises à jour
 

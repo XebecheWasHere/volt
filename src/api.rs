@@ -114,7 +114,8 @@ fn snapshot() -> Value {
         "colors": colors,
         "settings": {"step": (cfg.step * 100.0).round(), "overlay_ms": cfg.overlay_ms,
                      "overlay_bottom": cfg.overlay_bottom, "autostart": autostart::enabled(),
-                     "invert": cfg.invert, "accel": cfg.accel, "theme": cfg.theme, "auto_update": cfg.auto_update}
+                     "invert": cfg.invert, "accel": cfg.accel, "theme": cfg.theme, "look": cfg.look,
+                     "auto_update": cfg.auto_update}
     })
 }
 
@@ -160,6 +161,9 @@ fn post(path: &str, body: &Value) {
             }
             if let Some(v) = body["theme"].as_str().filter(|v| ["auto", "sombre", "clair"].contains(v)) {
                 cfg.theme = v.to_string();
+            }
+            if let Some(v) = body["look"].as_str().filter(|v| ["mixage", "molette"].contains(v)) {
+                cfg.look = v.to_string();
             }
             config::save(&cfg);
             if preview {
