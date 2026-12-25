@@ -199,7 +199,8 @@ mod tests {
     #[test]
     fn choix_de_presentation_ignore() {
         let c = parse(
-            r#"{"step":0.02,"look":"molette","tracks":[{"id":"master","name":"Général","icon":"x","master":true}]}"#,
+            r#"{"step":0.02,"overlay_ms":1500,"look":"molette","outputs":[],
+                "tracks":[{"id":"master","name":"Général","icon":"x","master":true}]}"#,
         );
         assert_eq!(c.expect("fichier 0.11.0").step, 0.02);
     }
