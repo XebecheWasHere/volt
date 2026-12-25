@@ -832,8 +832,7 @@ kbd {
   height: 32px;
   transform: translateX(-50%);
   border-radius: 50%;
-  /* le violet des surimpressions (overlay.rs) */
-  background: light-dark(#6b3fd4, #a98bff);
+  background: var(--acc);
 }
 .screen em {
   position: absolute;

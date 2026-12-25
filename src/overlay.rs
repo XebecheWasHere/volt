@@ -77,37 +77,42 @@ fn post(c: Content, ms: u32) {
     }
 }
 
+/// Couleurs de la fenêtre (ui.css) : le panneau, une tranche, les graduations, les textes, l'orange.
 struct Colors {
     card: u32,
     deep: u32,
-    line: u32,
     edge: u32,
     ink: u32,
     dim: u32,
     acc: u32,
+    accink: u32,
     mute: u32,
 }
 
 const SOMBRE: Colors = Colors {
-    card: 0x0D0B14,
-    deep: 0x1A1626,
-    line: 0x3A3350,
-    edge: 0x7F749B,
-    ink: 0xF5F2FF,
-    dim: 0xB4AACF,
-    acc: 0xA98BFF,
-    mute: 0x625880,
+    card: 0x1C1B19,
+    deep: 0x282623,
+    edge: 0x857F73,
+    ink: 0xF3F0E9,
+    dim: 0xACA698,
+    acc: 0xFF7A33,
+    accink: 0x1A0D05,
+    mute: 0x6B665C,
 };
 const CLAIR: Colors = Colors {
-    card: 0xF7F5FC,
-    deep: 0xECE7F7,
-    line: 0xCDC4E4,
-    edge: 0x776C94,
-    ink: 0x1C1433,
-    dim: 0x564C70,
-    acc: 0x6B3FD4,
-    mute: 0xA59CBD,
+    card: 0xD9D6CF,
+    deep: 0xC6C2B9,
+    edge: 0x76726A,
+    ink: 0x22211F,
+    dim: 0x4B4740,
+    acc: 0xBD440A,
+    accink: 0xFFFFFF,
+    mute: 0x8B867B,
 };
+/// Rail et boutons de la table de mixage, les mêmes en clair et en sombre.
+const RAIL: u32 = 0x111111;
+const BOUTON: [u32; 5] = [0xFF8A4A, 0xE85F1A, 0xFFFFFF, 0xD9530F, 0xF0702B];
+const BOUTON_COUPE: [u32; 5] = [0x97928A, 0x7D7971, 0xDEDBD3, 0x75716A, 0x8B867D];
 
 /// Thème sombre demandé, ou celui des applis de Windows en « auto ».
 fn dark() -> bool {
@@ -221,38 +226,45 @@ fn panel(w: i32, h: i32, radius: f32, c: &Colors) -> (Toile, f32) {
     (t, m)
 }
 
-/// Volume d'une piste : un cadran de 270°, le pourcentage au milieu.
+/// Volume d'une piste : le rail de la table de mixage enroulé sur 270°, son bouton à la bonne place,
+/// le pourcentage au milieu.
 unsafe fn draw_dial(k: &Content, v: f32, c: &Colors) -> Toile {
-    let d = 200;
+    let d = 224;
     let (mut t, m) = panel(d, d, d as f32 / 2.0, c);
     let mi = MARGE;
-    let (cx, cy) = (m + d as f32 / 2.0, m + d as f32 / 2.0);
-    let acc = if k.muted { c.mute } else { c.acc };
-    for i in 0..=60 {
-        let p = i as f32 / 60.0;
-        let on = p <= v + 0.001 && v > 0.0;
-        t.trait_(sur_cadran(cx, cy, 79.0, p), sur_cadran(cx, cy, 90.0, p), 2.6, if on { acc } else { c.line });
+    let o = (m + d as f32 / 2.0, m + d as f32 / 2.0);
+    for i in 0..=10 {
+        let p = i as f32 / 10.0;
+        t.trait_(sur_cadran(o.0, o.1, 96.0, p), sur_cadran(o.0, o.1, 103.0, p), 1.4, c.edge);
     }
-    t.disque(cx, cy, 72.0, c.line);
-    t.disque(cx, cy, 70.5, c.deep);
-    let (px, py) = sur_cadran(cx, cy, 60.0, v);
-    t.disque(px, py, 5.0, acc);
-    text(&mut t, &k.glyph.to_string(), (mi + 70, mi + 44, mi + 130, mi + 68), Police(18, 400, ICONES), acc, DT_CENTER);
-    let pct = format!("{} %", (v * 100.0).round() as i32);
+    t.disque(o.0, o.1, 62.0, c.deep);
+    t.arc(o, 84.0, 0.0, 1.0, 7.0, RAIL);
+    if v > 0.0 {
+        t.arc(o, 84.0, 0.0, v, 7.0, if k.muted { c.mute } else { c.acc });
+    }
+    t.bouton(o, 84.0, v, if k.muted { BOUTON_COUPE } else { BOUTON });
     let ink = if k.muted { c.dim } else { c.ink };
-    text(&mut t, &pct, (mi + 38, mi + 70, mi + 162, mi + 116), Police(38, 700, TITRE), ink, DT_CENTER);
-    text(&mut t, &k.title, (mi + 44, mi + 116, mi + 156, mi + 138), Police(16, 600, TITRE), c.ink, DT_CENTER);
-    text(&mut t, &k.sub, (mi + 56, mi + 138, mi + 144, mi + 156), Police(12, 600, TEXTE), c.dim, DT_CENTER);
+    text(&mut t, &k.glyph.to_string(), (mi + 82, mi + 60, mi + 142, mi + 84), Police(18, 400, ICONES), ink, DT_CENTER);
+    let pct = format!("{} %", (v * 100.0).round() as i32);
+    text(&mut t, &pct, (mi + 52, mi + 84, mi + 172, mi + 126), Police(36, 700, TITRE), ink, DT_CENTER);
+    text(&mut t, &k.title, (mi + 58, mi + 126, mi + 166, mi + 147), Police(16, 600, TITRE), c.ink, DT_CENTER);
+    text(&mut t, &k.sub, (mi + 66, mi + 146, mi + 158, mi + 163), Police(12, 600, TEXTE), c.dim, DT_CENTER);
     t
 }
 
-/// Message sans volume : une pastille, icône à gauche, deux lignes de texte.
+/// Message sans volume : une pastille, icône sur fond orange à gauche, deux lignes de texte.
 unsafe fn draw_message(k: &Content, c: &Colors) -> Toile {
     let (mut t, m) = panel(400, 84, 42.0, c);
     let mi = MARGE;
     t.disque(m + 42.0, m + 42.0, 31.0, c.acc);
-    t.disque(m + 42.0, m + 42.0, 28.5, c.deep);
-    text(&mut t, &k.glyph.to_string(), (mi + 14, mi + 14, mi + 70, mi + 70), Police(24, 400, ICONES), c.acc, DT_CENTER);
+    text(
+        &mut t,
+        &k.glyph.to_string(),
+        (mi + 14, mi + 14, mi + 70, mi + 70),
+        Police(24, 400, ICONES),
+        c.accink,
+        DT_CENTER,
+    );
     text(&mut t, &k.title, (mi + 88, mi + 14, mi + 380, mi + 44), Police(19, 700, TITRE), c.ink, DT_LEFT);
     text(&mut t, &k.sub, (mi + 88, mi + 44, mi + 380, mi + 68), Police(14, 400, TEXTE), c.dim, DT_LEFT);
     t
