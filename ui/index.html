@@ -7,7 +7,7 @@
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2223%22%20fill%3D%22%23221C30%22/%3E%3Cg%20stroke-linecap%3D%22round%22%20stroke-width%3D%226.5%22%3E%3Cpath%20d%3D%22M18%2024v12M28%2024v22%22%20stroke%3D%22%23A98BFF%22/%3E%3Cpath%20d%3D%22M72%2024v22M82%2024v12%22%20stroke%3D%22%233A3150%22/%3E%3C/g%3E%3Crect%20x%3D%2239%22%20y%3D%2222%22%20width%3D%2222%22%20height%3D%2258%22%20rx%3D%229%22%20fill%3D%22%230B0A10%22%20stroke%3D%22%23A98BFF%22%20stroke-width%3D%223%22/%3E%3Cg%20stroke%3D%22%234A3F66%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M44%2032h12M44%2040h12M44%2064h12M44%2072h12%22/%3E%3C/g%3E%3Cpath%20d%3D%22M44%2052h12%22%20stroke%3D%22%23F3F1F8%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg%20xmlns=%22http%3A//www.w3.org/2000/svg%22%20viewBox=%220%200%20100%20100%22%3E%3Cdefs%3E%3ClinearGradient%20id=%22haut%22%20x2=%220%22%20y2=%221%22%3E%3Cstop%20stop-color=%22%23FF9455%22/%3E%3Cstop%20offset=%221%22%20stop-color=%22%23EE6620%22/%3E%3C/linearGradient%3E%3ClinearGradient%20id=%22bas%22%20x2=%220%22%20y2=%221%22%3E%3Cstop%20stop-color=%22%23DD560F%22/%3E%3Cstop%20offset=%221%22%20stop-color=%22%23F5742E%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width=%22100%22%20height=%22100%22%20rx=%2223%22%20fill=%22%2324221F%22/%3E%3Cg%20stroke-linecap=%22round%22%20stroke-width=%227%22%3E%3Cpath%20d=%22M15%2036v28M26.5%2026v48%22%20stroke=%22%23F3F0E9%22/%3E%3Cpath%20d=%22M73.5%2026v48M85%2036v28%22%20stroke=%22%236B665C%22/%3E%3C/g%3E%3Crect%20x=%2246%22%20y=%2214%22%20width=%228%22%20height=%2272%22%20rx=%224%22%20fill=%22%230B0A09%22/%3E%3Cpath%20d=%22M34.5%2050V39a6%206%200%200%201%206-6h19a6%206%200%200%201%206%206v11z%22%20fill=%22url(%23haut)%22/%3E%3Cpath%20d=%22M34.5%2050v11a6%206%200%200%200%206%206h19a6%206%200%200%200%206-6V50z%22%20fill=%22url(%23bas)%22/%3E%3Cpath%20d=%22M34.5%2047.25h31v5.5h-31z%22%20fill=%22%23fff%22/%3E%3C/svg%3E"
     />
     <link rel="stylesheet" href="/ui.css" />
   </head>
@@ -15,16 +15,25 @@
     <div class="win" id="win">
       <div class="tb">
         <svg class="mark" viewBox="0 0 100 100" aria-hidden="true">
-          <rect width="100" height="100" rx="23" fill="#221C30" />
-          <g stroke-linecap="round" stroke-width="6.5">
-            <path d="M18 24v12M28 24v22" stroke="#A98BFF" />
-            <path d="M72 24v22M82 24v12" stroke="#3A3150" />
+          <defs>
+            <linearGradient id="haut" x2="0" y2="1">
+              <stop stop-color="#FF9455" />
+              <stop offset="1" stop-color="#EE6620" />
+            </linearGradient>
+            <linearGradient id="bas" x2="0" y2="1">
+              <stop stop-color="#DD560F" />
+              <stop offset="1" stop-color="#F5742E" />
+            </linearGradient>
+          </defs>
+          <rect width="100" height="100" rx="23" fill="#24221F" />
+          <g stroke-linecap="round" stroke-width="7">
+            <path d="M15 36v28M26.5 26v48" stroke="#F3F0E9" />
+            <path d="M73.5 26v48M85 36v28" stroke="#6B665C" />
           </g>
-          <rect x="39" y="22" width="22" height="58" rx="9" fill="#0B0A10" stroke="#A98BFF" stroke-width="3" />
-          <g stroke="#4A3F66" stroke-width="3" stroke-linecap="round">
-            <path d="M44 32h12M44 40h12M44 64h12M44 72h12" />
-          </g>
-          <path d="M44 52h12" stroke="#F3F1F8" stroke-width="4" stroke-linecap="round" />
+          <rect x="46" y="14" width="8" height="72" rx="4" fill="#0B0A09" />
+          <path d="M34.5 50V39a6 6 0 0 1 6-6h19a6 6 0 0 1 6 6v11z" fill="url(#haut)" />
+          <path d="M34.5 50v11a6 6 0 0 0 6 6h19a6 6 0 0 0 6-6V50z" fill="url(#bas)" />
+          <path d="M34.5 47.25h31v5.5h-31z" fill="#fff" />
         </svg>
         <h1>Volt</h1>
         <span class="state off" id="st" role="status" aria-live="polite">Démarrage…</span>
