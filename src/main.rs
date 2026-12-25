@@ -318,6 +318,7 @@ fn main() {
     }
 
     if after_update {
+        update::refresh_icons();
         let ms = app().cfg.locked().overlay_ms;
         overlay::show('\u{E895}', "Volt mis à jour", &format!("Version {}", update::current()), ms + 1500);
     }

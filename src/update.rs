@@ -82,6 +82,25 @@ pub fn cleanup() {
     }
 }
 
+/// Après une mise à jour : Windows garde l'ancienne icône en mémoire tant que rien ne lui signale le
+/// changement. Les raccourcis (menu Démarrer, barre des tâches) reçoivent une nouvelle date, car leur
+/// contenu ne change pas d'une version à l'autre, puis Windows est prié de relire les icônes.
+pub fn refresh_icons() {
+    use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        for lnk in [
+            r"Microsoft\Windows\Start Menu\Programs\Volt.lnk",
+            r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Volt.lnk",
+        ] {
+            // Raccourci absent (supprimé par l'utilisateur) : l'ouverture échoue, rien n'est créé.
+            if let Ok(f) = std::fs::File::options().write(true).open(std::path::Path::new(&appdata).join(lnk)) {
+                let _ = f.set_modified(std::time::SystemTime::now());
+            }
+        }
+    }
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+}
+
 /// Télécharge la nouvelle version, remplace le .exe et lance la nouvelle version.
 /// Le fichier n'est installé que si son empreinte SHA-256 est celle annoncée par GitHub.
 /// L'appelant doit ensuite quitter : la nouvelle version attend que l'ancienne se ferme.
