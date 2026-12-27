@@ -13,6 +13,8 @@ Le volume de chaque appli, à la molette du clavier (Razer BlackWidow V3) : Wind
 | Ctrl + Alt + 1 à 4 | Choisir une piste |
 | Ctrl + Alt + 5 | Sortie suivante |
 
+Ces raccourcis se font avec la touche Alt de gauche. AltGr reste libre pour écrire `~`, `#`, `{` et `[`.
+
 Tant que Volt tourne, ces touches ne font plus leur action habituelle dans Windows. Le bouton « Quitter le programme » de la fenêtre de réglage rend tout normal.
 
 ## Installation

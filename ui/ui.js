@@ -361,7 +361,7 @@ function renderSettings() {
       sec(
         "kb",
         "Raccourcis",
-        `<div class="keys"><kbd>Molette</kbd><span>volume de la piste choisie</span><kbd>1 appui</kbd><span>piste suivante</span><kbd>2 appuis</kbd><span>casque ou haut-parleurs</span><kbd>3 appuis</kbd><span>ouvrir Volt</span><kbd>Ctrl Alt 1-4</kbd><span>choisir une piste</span><kbd>Ctrl Alt 5</kbd><span>changer de sortie</span></div>`,
+        `<div class="keys"><kbd>Molette</kbd><span>volume de la piste choisie</span><kbd>1 appui</kbd><span>piste suivante</span><kbd>2 appuis</kbd><span>casque ou haut-parleurs</span><kbd>3 appuis</kbd><span>ouvrir Volt</span><kbd>Ctrl Alt gauche 1-4</kbd><span>choisir une piste</span><kbd>Ctrl Alt gauche 5</kbd><span>changer de sortie</span></div>`,
       );
   }
   if (tab == "aff") {
@@ -718,5 +718,22 @@ document.addEventListener("pointerdown", (e) => {
     $("q").setAttribute("aria-expanded", "false");
   }
 });
+// Ctrl+Alt+1..5 quand la fenêtre de Volt est devant (ailleurs, c'est le crochet clavier).
+// On suit les touches elles-mêmes : la page confond Ctrl+Alt et AltGr, qui écrit ~ # { [ en AZERTY.
+const held = new Set();
+window.addEventListener("blur", () => held.clear());
+window.addEventListener("keyup", (e) => held.delete(e.code), true);
+window.addEventListener(
+  "keydown",
+  (e) => {
+    held.add(e.code);
+    const digit = /^Digit([1-5])$/.exec(e.code);
+    const ctrl = held.has("ControlLeft") || held.has("ControlRight");
+    if (!digit || !ctrl || !held.has("AltLeft") || held.has("AltRight") || e.shiftKey || e.metaKey) return;
+    e.preventDefault();
+    if (!e.repeat) api("/api/shortcut", { digit: +digit[1] });
+  },
+  true,
+);
 poll();
 levels();

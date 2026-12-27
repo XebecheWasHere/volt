@@ -198,6 +198,12 @@ fn post(path: &str, body: &Value) {
                 a.selected.store(i, std::sync::atomic::Ordering::Relaxed);
             }
         }
+        // Ctrl+Alt+1..5 tapé dans la fenêtre de Volt, où le crochet clavier ne voit pas les touches.
+        "/api/shortcut" => {
+            if let Some(c) = body["digit"].as_u64().and_then(|n| crate::keys::digit_action(n as u32)) {
+                crate::send(c);
+            }
+        }
         "/api/apps" => {
             let mut guard = a.cfg.locked();
             let cfg = &mut *guard;

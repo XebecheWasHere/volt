@@ -26,7 +26,7 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
 use windows::Win32::Foundation::{BOOL, LPARAM, WPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT};
+use windows::Win32::UI::Input::KeyboardAndMouse::RegisterHotKey;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub struct App {
@@ -225,16 +225,10 @@ fn show_running() {
     }
 }
 
-/// Raccourcis Ctrl+Alt+1..5 (reçus par la fenêtre de la surimpression).
+/// Molette et bouton multimédia arrivés par raccourci global (reçus par la fenêtre de la surimpression).
 pub fn on_hotkey(id: usize) {
     if id >= 0x100 {
         keys::on_hotkey_vk((id - 0x100) as u32);
-        return;
-    }
-    match id {
-        5 => send(Cmd::NextOutput),
-        i @ 1..=4 => send(Cmd::Select(i - 1)),
-        _ => {}
     }
 }
 
@@ -306,9 +300,8 @@ fn main() {
         let _ = overlay::create();
         tray::add(overlay::hwnd());
         std::thread::spawn(|| keys::hook_thread());
-        for (i, key) in ['1', '2', '3', '4', '5'].iter().enumerate() {
-            let _ = RegisterHotKey(overlay::hwnd(), i as i32 + 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, *key as u32);
-        }
+        // Ctrl+Alt+1..5 n'est pas ici mais dans le crochet clavier : pour Windows, AltGr = Ctrl+Alt,
+        // un raccourci global bloquerait donc AltGr+2 à 5 (~ # { [ sur un clavier AZERTY).
         // Molette et bouton multimédia aussi en raccourcis globaux (numéro = 0x100 + touche) :
         // quand la fenêtre de Volt a le focus, le crochet clavier ne voit pas ces touches et
         // Windows réglait alors le volume général. Un raccourci global passe avant la fenêtre.
