@@ -1,6 +1,6 @@
 [package]
 name = "volt"
-version = "0.12.2"
+version = "0.12.3"
 edition = "2021"
 
 [dependencies]
@@ -35,4 +35,5 @@ windows = { version = "0.58", features = [
 [profile.release]
 opt-level = "z"
 lto = true
+codegen-units = 1
 strip = true

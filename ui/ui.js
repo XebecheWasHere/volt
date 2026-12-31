@@ -232,12 +232,17 @@ function renderList() {
     live = new Set(S.running),
     known = new Set([...S.running, ...(S.open || [])]);
   if (act >= l.length) act = l.length - 1;
-  ul.innerHTML = l
+  const h = l
     .map(
       (a, k) =>
         `<li role="option" id="opt-${k}" data-pick="${esc(a)}" aria-selected="${k == act}">${known.has(a) ? av(a) + `<span>${esc(nm(a))}</span>` : `<span>Ajouter « ${esc(a)} »</span>`}${live.has(a) ? '<span class="tag">joue du son</span>' : ""}</li>`,
     )
     .join("");
+  // Même liste qu'au relevé précédent : ses lignes restent en place.
+  if (ul.vu !== h) {
+    ul.vu = h;
+    ul.innerHTML = h;
+  }
   ul.hidden = !l.length;
   inp.setAttribute("aria-expanded", String(!!l.length));
   if (act >= 0 && l.length) inp.setAttribute("aria-activedescendant", "opt-" + act);
@@ -440,10 +445,15 @@ function render() {
   renderDrawer();
   renderOuts();
   renderSettings();
+  startLevels();
 }
 
+// Fenêtre cachée : le relevé s'arrête au lieu de se réveiller pour rien, et repart dès qu'elle revient.
+let polling = false;
 async function poll() {
-  if (!busy && !updating && !document.hidden) {
+  polling = !document.hidden;
+  if (!polling) return;
+  if (!busy && !updating) {
     try {
       S = await api("/api/state");
       render();
@@ -454,6 +464,9 @@ async function poll() {
   }
   setTimeout(poll, 1500);
 }
+document.addEventListener("visibilitychange", () => {
+  if (!polling) poll();
+});
 const showSettings = (on) => {
   $("settings").hidden = !on;
   $("mainView").hidden = on;
@@ -462,14 +475,27 @@ const showSettings = (on) => {
   if (on) {
     delete last.settings;
     renderSettings();
-  }
+  } else startLevels();
 };
 
 // ----- cadre dynamique autour des applis du panneau ouvert
 const disp = {};
+// Le relevé ne tourne que panneau ouvert et visible ; chaque rendu le relance s'il s'est arrêté.
+let levelsOn = false;
+function startLevels() {
+  if (levelsOn) return;
+  levelsOn = true;
+  levels();
+}
 async function levels() {
-  const open = S && openId && !document.hidden && !$("mainView").hidden && document.querySelector("#drawer [data-app]");
-  if (open) {
+  levelsOn = !!(
+    S &&
+    openId &&
+    !document.hidden &&
+    !$("mainView").hidden &&
+    document.querySelector("#drawer [data-app]")
+  );
+  if (levelsOn) {
     try {
       const L = await api("/api/levels");
       document.querySelectorAll("#drawer [data-app]").forEach((el) => {
@@ -484,8 +510,8 @@ async function levels() {
     } catch {
       // Relevé suivant dans un instant.
     }
+    setTimeout(levels, 120);
   }
-  setTimeout(levels, open ? 120 : 500);
 }
 
 // Fenêtre Volt (WebView2) : la barre du haut sert à déplacer la fenêtre, avec réduire et fermer.
@@ -736,4 +762,3 @@ window.addEventListener(
   true,
 );
 poll();
-levels();
