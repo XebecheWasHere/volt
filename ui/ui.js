@@ -165,7 +165,7 @@ const strip = (t, id) => `<div class="strip ${cls(t)}" id="${id}" ${lvl(t)}>
 function renderStrips() {
   const box = $("strips");
   if (box.children.length != S.tracks.length) {
-    box.innerHTML = "";
+    box.replaceChildren();
     for (const k in last) if (k.startsWith("strip-")) delete last[k];
   }
   S.tracks.forEach((t, k) => {
@@ -187,7 +187,7 @@ function renderDrawer() {
   if (!t) {
     if (last.drawer) {
       last.drawer = "";
-      d.innerHTML = "";
+      d.replaceChildren();
     }
     return;
   }
@@ -254,7 +254,7 @@ function renderOuts() {
     S.outputs
       .map(
         (o, i) =>
-          `<button class="out ${o.current ? "on" : ""}" role="radio" aria-checked="${o.current}" data-out="${i}" ${o.id ? "" : "disabled"}>${svg(i ? "spk" : "head")}<span><b>${esc(o.label)}</b><small>${o.id ? esc(o.name) : "À choisir dans les réglages"}</small></span></button>`,
+          `<button class="out ${o.current ? "on" : ""}" aria-pressed="${o.current}" data-out="${i}" ${o.id ? "" : "disabled"}>${svg(i ? "spk" : "head")}<span><b>${esc(o.label)}</b><small>${o.id ? esc(o.name) : "À choisir dans les réglages"}</small></span></button>`,
       )
       .join(""),
   );
